@@ -1,0 +1,10 @@
+[package]
+name = "guard-os"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+packet_parser = "13.4.1"
+stun-types = "2.0.5"
+windivert = { version = "0.6.0", features = ["vendored"] }
+
