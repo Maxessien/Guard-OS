@@ -4,7 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+clipboard-master = "4.1.0"
+clipboard-win = "=5.4.2"
+dns-lookup = "4.0.2"
+httparse = "1.10.1"
 packet_parser = "13.4.1"
+phishnano = "0.1.10"
+simple-dns = "0.13.1"
 stun-types = "2.0.5"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
+url = "2.5.9"
 windivert = { version = "0.6.0", features = ["vendored"] }
 
