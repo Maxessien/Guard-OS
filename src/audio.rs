@@ -1,54 +1,39 @@
-use std::str::FromStr;
+use std::{io::ErrorKind, str::FromStr};
 
 use reqwest::{
-    Client,
+    Client, StatusCode,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue},
+    multipart::{Form, Part},
 };
+
+use crate::utils;
 
 struct ModulateResult {
     behavior_name: String,
     reasoning: String,
 }
 
-const CHECK_URL: &'static str = "https://platform.modulate.ai/api/velma-2-batch";
-const ALL_BEHAVIOR: [&'static str; 18] = [
-    "preset:complaints",
-    "preset:vishing",
-    "preset:account_impersonation",
-    "preset:action_plan_created",
-    "preset:cancelled_order",
-    "preset:service_churn",
-    "preset:coercion_manipulation",
-    "preset:return_fraud_attempt",
-    "preset:feigned_ignorance",
-    "preset:storytelling",
-    "preset:bargaining_manipulation",
-    "preset:ai_agent_manipulation",
-    "preset:refund_or_credit_issued",
-    "preset:issue_not_resolved",
-    "preset:inappropriate_speech",
-    "preset:issue_resolved",
-    "preset:threat_based_harassment",
-    "preset:sexual_harassment",
-];
-
 pub struct ModulateChecker {
     pub api_key: String,
 }
 
 pub struct SttConfig {
-    speaker_diarization: bool,
-    emotion_signal: bool
+    pub speaker_diarization: bool,
+    pub emotion_signal: bool,
 }
 
 pub struct ModulateReqConfig<'a> {
-    behaviors: &'a [&'a str],
-    stt: SttConfig,
-    produce_summary: bool
+    pub behaviors: &'a [&'a str],
+    pub stt: SttConfig,
+    pub produce_summary: bool,
 }
 
 impl ModulateChecker {
-    pub async fn check_audio<'a>(self, audio_file: String, config: ModulateReqConfig<'a>) -> Vec<ModulateResult> {
+    pub async fn check_audio<'a>(
+        self,
+        audio_file: String,
+        config: ModulateReqConfig<'a>,
+    ) -> Result<Vec<ModulateResult>, String> {
         let mut headers = HeaderMap::new();
         let key = HeaderValue::from_str(&self.api_key);
 
@@ -57,9 +42,39 @@ impl ModulateChecker {
         };
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
-        // let multipartForm = reqwest::;
+        let config_json = stringify!(config);
 
-        // let client = Client::new().get(CHECK_URL).headers(headers).body(body);
-        vec![]
+        let multipart_form = Form::new()
+            .text("config", config_json)
+            .file("", audio_file)
+            .await
+            .map_err(|e| {
+                eprintln!("Error creating form - {}", e.to_string());
+                e.to_string()
+            })?;
+
+        let client = Client::new()
+            .get(utils::CHECK_URL)
+            .headers(headers)
+            .multipart(multipart_form)
+            .send()
+            .await
+            .map_err(|e| {
+                eprintln!("Error sending request - {}", e.to_string());
+                if e.is_body() {
+                    format!("Error from res/req body")
+                } else if e.is_connect() {
+                    format!("Error trying to connect")
+                } else if e.is_status() {
+                    format!(
+                        "status error from server - {}",
+                        e.status().unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+                    )
+                }
+                else if e.is_timeout() {format!("Request timed out")}
+                else {format!("Request failed")}
+            })?.json::<>();
+        
+        Ok(vec![])
     }
 }

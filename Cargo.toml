@@ -6,11 +6,11 @@ edition = "2024"
 [dependencies]
 clipboard-master = "4.1.0"
 clipboard-win = "=5.4.2"
-dns-lookup = "4.0.2"
 httparse = "1.10.1"
 packet_parser = "13.4.1"
 phishnano = "0.1.10"
-reqwest = "0.13.5"
+psl = "2.1.271"
+reqwest = { version = "0.13.5", features = ["multipart", "stream", "json"] }
 serde_json = "1.0.154"
 simple-dns = "0.13.1"
 stun-types = "2.0.5"
