@@ -53,10 +53,6 @@ pub struct ModulateBehavior {
     pub trigger_limit: Option<u32>,
 }
 
-pub struct ModulateChecker {
-    pub api_key: String,
-}
-
 #[derive(Serialize)]
 pub struct SttConfig {
     pub speaker_diarization: bool,

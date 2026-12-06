@@ -3,7 +3,7 @@ pub mod notification;
 pub mod utils;
 pub mod models;
 
-use std::collections::HashSet;
+use std::{collections::HashSet, env::{self, VarError}};
 
 use clipboard_master::{CallbackResult, ClipboardHandler, Master};
 use clipboard_win::get_clipboard_string;
@@ -53,6 +53,13 @@ async fn main() {
         master.run().expect("Run failed");
     });
 
+    let mod_api_key = env::var("MODULATE_API_KEY").map_err(|e| {
+        match e {
+            VarError::NotPresent => format!("MODULATE_API_KEY not present"),
+            VarError::NotUnicode(_)=> format!("Invalid MODULATE_API_KEY")
+        }
+    }).unwrap();
+
     println!("Hello, world!");
 
     loop {
@@ -100,7 +107,7 @@ async fn main() {
                     {
                         match details {
                             TransportDetails::Udp(pack) => {
-                                if Message::from_bytes(pack.payload).is_ok() {
+                                if let Ok(stun_msg) = Message::from_bytes(pack.payload) {
                                     // Voice or Video call initiated
                                 }
                             }
