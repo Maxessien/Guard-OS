@@ -19,6 +19,7 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
 wasapi = "0.28.0"
+wav_io = "0.1.17"
 win32_notif = "0.15.3"
 windivert = { version = "0.6.0", features = ["vendored"] }
 

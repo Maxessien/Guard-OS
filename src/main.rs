@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod notification;
 pub mod utils;
+pub mod models;
 
 use std::collections::HashSet;
 

@@ -516,6 +516,7 @@ dependencies = [
  "url",
  "uuid",
  "wasapi",
+ "wav_io",
  "win32_notif",
  "windivert",
 ]
@@ -2193,6 +2194,15 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "wav_io"
+version = "0.1.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c656bae28b138bffcfcd51cc785d9720ea952018e6d961bdf8aae176bcdb786"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
