@@ -4,9 +4,10 @@ pub mod notification;
 pub mod utils;
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     env::{self, VarError},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use clipboard_master::{CallbackResult, ClipboardHandler, Master};
@@ -15,7 +16,7 @@ use packet_parser::{LinkType, TransportDetails};
 use phishnano::{load_default_model, predict_url_detailed};
 use simple_dns::{Packet, QTYPE, TYPE};
 use stun_types::message::Message;
-use tokio::sync::RwLock;
+use tokio::{fs, sync::RwLock};
 use url::Url;
 use windivert::{WinDivert, prelude::WinDivertFlags};
 
@@ -74,6 +75,7 @@ async fn main() {
     println!("Hello, world!");
 
     let recording_active = Arc::new(RwLock::new(false));
+    let mut notification_sent = HashMap::<String, Instant>::new();
 
     loop {
         let loaded_model = load_default_model();
@@ -108,12 +110,26 @@ async fn main() {
                             if prediction.score >= 0.45
                                 && !allow_list.contains(suffix)
                                 && !allow_list.contains(domain)
-                                && let Err(error) = notification::notify_prediction_block(
+                                && notification_sent
+                                    .get(domain)
+                                    .unwrap_or(&Instant::now())
+                                    .elapsed()
+                                    > Duration::from_secs(45)
+                            {
+                                match notification::notify_prediction_block(
                                     domain,
                                     prediction.score as f32,
-                                )
-                            {
-                                eprintln!("Failed to show network threat notification: {error}");
+                                ) {
+                                    Err(error) => {
+                                        eprintln!(
+                                            "Failed to show network threat notification: {error}"
+                                        );
+                                    }
+                                    Ok(_) => {
+                                        notification_sent
+                                            .insert(domain.to_string(), Instant::now());
+                                    }
+                                }
                             }
                         }
                     }
@@ -139,12 +155,12 @@ async fn main() {
                                             let mut writer = recording_active_clone.write().await;
                                             *writer = true;
                                             drop(writer);
-                                            
+
                                             if let Ok(path) = record_audio(None).await
                                                 && let Ok(path_string) = path.into_string()
                                                 && let Ok(mod_res) = check_audio(
                                                     api_key,
-                                                    path_string,
+                                                    path_string.clone(),
                                                     ModulateReqConfig {
                                                         behaviors: &ALL_BEHAVIOR,
                                                         produce_summary: true,
@@ -159,8 +175,15 @@ async fn main() {
                                                 if mod_res.behaviors.len() > 0 {
                                                     // Init audio detected notification
                                                 }
+                                                // Delete recording file
+                                                if let Err(e) = fs::remove_file(path_string).await {
+                                                    eprintln!(
+                                                        "Error deleting local file recording: {}",
+                                                        e
+                                                    )
+                                                };
                                             };
-                                            
+
                                             // Recording ended
                                             let mut writer = recording_active_clone.write().await;
                                             *writer = false;
