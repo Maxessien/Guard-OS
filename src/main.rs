@@ -1,9 +1,13 @@
 pub mod audio;
+pub mod models;
 pub mod notification;
 pub mod utils;
-pub mod models;
 
-use std::{collections::HashSet, env::{self, VarError}};
+use std::{
+    collections::HashSet,
+    env::{self, VarError},
+    sync::Arc,
+};
 
 use clipboard_master::{CallbackResult, ClipboardHandler, Master};
 use clipboard_win::get_clipboard_string;
@@ -11,8 +15,15 @@ use packet_parser::{LinkType, TransportDetails};
 use phishnano::{load_default_model, predict_url_detailed};
 use simple_dns::{Packet, QTYPE, TYPE};
 use stun_types::message::Message;
+use tokio::sync::RwLock;
 use url::Url;
 use windivert::{WinDivert, prelude::WinDivertFlags};
+
+use crate::{
+    audio::{check_audio, is_audio_devices_active, record_audio},
+    models::{ModulateReqConfig, SttConfig},
+    utils::ALL_BEHAVIOR,
+};
 
 struct Handle;
 
@@ -53,16 +64,21 @@ async fn main() {
         master.run().expect("Run failed");
     });
 
-    let mod_api_key = env::var("MODULATE_API_KEY").map_err(|e| {
-        match e {
+    let mod_api_key = env::var("MODULATE_API_KEY")
+        .map_err(|e| match e {
             VarError::NotPresent => format!("MODULATE_API_KEY not present"),
-            VarError::NotUnicode(_)=> format!("Invalid MODULATE_API_KEY")
-        }
-    }).unwrap();
+            VarError::NotUnicode(_) => format!("Invalid MODULATE_API_KEY"),
+        })
+        .unwrap();
 
     println!("Hello, world!");
 
+    let recording_active = Arc::new(RwLock::new(false));
+
     loop {
+        let loaded_model = load_default_model();
+        let recording_active_clone = recording_active.clone();
+
         if let Ok(packet) = app.recv(Some(&mut buffer)) {
             match packet_parser::parse(LinkType::RAW, &packet.data) {
                 Ok(parsed) => {
@@ -83,14 +99,14 @@ async fn main() {
                             .map(|v| v.qname.to_string())
                             .collect::<Vec<String>>();
                         if let Some(first_url) = url.get(0)
-                            && let Ok(model) = load_default_model()
+                            && let Ok(model) = loaded_model
                         {
                             let domain = psl::domain_str(&first_url).unwrap_or(first_url);
                             let suffix = psl::suffix_str(&first_url).unwrap_or(first_url);
                             let prediction = predict_url_detailed(domain, &model);
                             // println!("{} - {} - {}", prediction.score, domain, suffix);
                             if prediction.score >= 0.45
-                                && !allow_list.contains(suffix) 
+                                && !allow_list.contains(suffix)
                                 && !allow_list.contains(domain)
                                 && let Err(error) = notification::notify_prediction_block(
                                     domain,
@@ -107,8 +123,50 @@ async fn main() {
                     {
                         match details {
                             TransportDetails::Udp(pack) => {
-                                if let Ok(stun_msg) = Message::from_bytes(pack.payload) {
-                                    // Voice or Video call initiated
+                                if let Ok(_) = Message::from_bytes(pack.payload)
+                                    // Prevent duplicate active recording sessions
+                                    && !(*recording_active_clone.read().await)
+                                {
+                                    let api_key = mod_api_key.clone();
+                                    // spawn a new thread for audio device checking
+                                    // to avoid stalling network connection by
+                                    // is_audio_device_active 15 sec loop
+                                    tokio::spawn(async move {
+                                        if let Ok(active) = is_audio_devices_active(None).await
+                                            && active
+                                        {
+                                            // Voice or Video call initiated
+                                            let mut writer = recording_active_clone.write().await;
+                                            *writer = true;
+                                            drop(writer);
+                                            
+                                            if let Ok(path) = record_audio(None).await
+                                                && let Ok(path_string) = path.into_string()
+                                                && let Ok(mod_res) = check_audio(
+                                                    api_key,
+                                                    path_string,
+                                                    ModulateReqConfig {
+                                                        behaviors: &ALL_BEHAVIOR,
+                                                        produce_summary: true,
+                                                        stt: SttConfig {
+                                                            emotion_signal: true,
+                                                            speaker_diarization: false,
+                                                        },
+                                                    },
+                                                )
+                                                .await
+                                            {
+                                                if mod_res.behaviors.len() > 0 {
+                                                    // Init audio detected notification
+                                                }
+                                            };
+                                            
+                                            // Recording ended
+                                            let mut writer = recording_active_clone.write().await;
+                                            *writer = false;
+                                            drop(writer);
+                                        }
+                                    });
                                 }
                             }
                             _ => {}

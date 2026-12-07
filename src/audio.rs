@@ -1,8 +1,5 @@
 use std::{
-    collections::VecDeque,
-    fs::File,
-    path::PathBuf,
-    time::{Duration, Instant},
+    collections::VecDeque, fs::{File, create_dir_all}, path::PathBuf, time::{Duration, Instant},
 };
 
 use reqwest::{
@@ -10,11 +7,10 @@ use reqwest::{
     header::{HeaderMap, HeaderValue},
     multipart::Form,
 };
-use tokio::fs::create_dir_all;
 use uuid::Uuid;
 use wasapi::{
-    AudioCaptureClient, AudioClient, AudioSessionManager, DeviceEnumerator, Direction, SampleType,
-    SessionState, StreamMode, WaveFormat, initialize_mta,
+    AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, SampleType, SessionState,
+    StreamMode, WaveFormat, initialize_mta,
 };
 use wav_io::{header::WavHeader, write_to_file};
 
@@ -105,7 +101,6 @@ pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, 
     let dir = PathBuf::from("recordings");
 
     create_dir_all(&dir)
-        .await
         .map_err(|e| format!("Error creating dir: {}", e))?;
 
     let path = dir.join(audio_file_name);
@@ -131,12 +126,17 @@ pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool
         return Err(format!("Failed to init audio COM"));
     }
 
-    let audio_device = DeviceEnumerator::new()
+    let mic_sess_mngr = DeviceEnumerator::new()
         .map_err(|e| format!("Error creating device enumerator: {}", e))?
         .get_default_device(Direction::Capture)
-        .map_err(|e| format!("Error getting default device: {}", e))?;
+        .map_err(|e| format!("Error getting default device: {}", e))?
+        .get_iaudiosessionmanager()
+        .map_err(|e| format!("Error getting audio session manager: {}", e))?;
 
-    let audio_session_mnger = audio_device
+    let speaker_sess_mngr = DeviceEnumerator::new()
+        .map_err(|e| format!("Error creating device enumerator: {}", e))?
+        .get_default_device(Direction::Render)
+        .map_err(|e| format!("Error getting default device: {}", e))?
         .get_iaudiosessionmanager()
         .map_err(|e| format!("Error getting audio session manager: {}", e))?;
 
@@ -145,13 +145,31 @@ pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool
     let elapsed = Instant::now();
 
     while elapsed.elapsed() < delay {
-        if let Ok(enumerator) = audio_session_mnger.get_audiosessionenumerator() {
-            for e_item in enumerator.into_iter() {
+        if let Ok(mic_enumerator) = mic_sess_mngr.get_audiosessionenumerator()
+            && let Ok(speaker_enumerator) = speaker_sess_mngr.get_audiosessionenumerator()
+        {
+            let mut active = (false, false);
+            
+            for e_item in mic_enumerator.into_iter() {
                 if let Ok(e_val) = e_item
                     && let Ok(state) = e_val.get_state()
                     && let SessionState::Active = state
-                {return Ok(true);}
+                {
+                    active.0 = true;
+                    break;
+                }
             }
+            
+            for e_item in speaker_enumerator.into_iter() {
+                if let Ok(e_val) = e_item
+                    && let Ok(state) = e_val.get_state()
+                    && let SessionState::Active = state
+                {
+                    active.1 = true;
+                    break;
+                }
+            }
+            if active.0 && active.1 {return Ok(true);}
         }
     }
 
