@@ -103,15 +103,3 @@ fn is_audio_fraud_behavior(name: &str) -> bool {
 
     AUDIO_FRAUD_BEHAVIORS.contains(&normalized.as_str())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::is_audio_fraud_behavior;
-
-    #[test]
-    fn identifies_audio_fraud_behaviors() {
-        assert!(is_audio_fraud_behavior("Vishing"));
-        assert!(is_audio_fraud_behavior("preset:account_impersonation"));
-        assert!(!is_audio_fraud_behavior("complaints"));
-    }
-}

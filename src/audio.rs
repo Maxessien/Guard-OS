@@ -2,6 +2,7 @@ use std::{
     collections::VecDeque,
     fs::{File, create_dir_all},
     path::PathBuf,
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -28,6 +29,7 @@ pub async fn check_audio<'a>(
     audio_file: String,
     config: ModulateReqConfig<'a>,
 ) -> Result<ModulateResult, String> {
+    println!("Checking...");
     let mut headers = HeaderMap::new();
     let api_key = HeaderValue::from_str(&api_key)
         .map_err(|e| format!("Invalid Modulate API key header: {e}"))?;
@@ -94,7 +96,7 @@ fn get_audio_client(
 }
 
 pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, String> {
-    let duration = record_duration.unwrap_or(Duration::from_mins(5));
+    let duration = record_duration.unwrap_or(Duration::from_mins(1));
 
     tokio::task::spawn_blocking(move || record_audio_blocking(duration))
         .await
@@ -102,6 +104,7 @@ pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, 
 }
 
 fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
+    println!("Recording...");
     let mut audio_deque: VecDeque<u8> = VecDeque::new();
 
     let (audio_client, audio_capture_client) =
@@ -148,7 +151,32 @@ fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
     write_to_file(&mut file, &WavHeader::new_stereo(), &samples)
         .map_err(|e| format!("Error writing wav file: {}", e))?;
 
+    println!("Recording ended");
+
     Ok(path)
+}
+
+pub fn compress_audio(file_path: PathBuf) -> PathBuf {
+    println!("Compressing...");
+    let new_path_dir = PathBuf::from("compressed");
+    if create_dir_all(&new_path_dir).is_err() {
+        return file_path;
+    }
+
+    let new_path = new_path_dir.join(format!("{}.mp3", Uuid::new_v4()));
+
+    let status = Command::new("ffmpeg")
+        .arg("-y") // Overwrite if needed without hanging
+        .arg("-i")
+        .arg(&file_path)
+        .args(["-b:a", "128k"])
+        .arg(&new_path)
+        .status(); // Streams live logs to your terminal
+
+    match status {
+        Ok(s) if s.success() => new_path, // Return the new MP3 path on success
+        _ => file_path,                   // Fall back to original on failure
+    }
 }
 
 pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool, String> {

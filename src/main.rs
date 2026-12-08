@@ -21,9 +21,7 @@ use url::Url;
 use windivert::{WinDivert, prelude::WinDivertFlags};
 
 use crate::{
-    audio::{check_audio, is_audio_devices_active, record_audio},
-    models::{ModulateReqConfig, SttConfig},
-    utils::ALL_BEHAVIOR,
+    audio::{check_audio, compress_audio, is_audio_devices_active, record_audio}, models::{ModulateReqConfig, SttConfig}, utils::ALL_BEHAVIOR,
 };
 
 struct Handle;
@@ -159,9 +157,10 @@ async fn main() {
                                             }
 
                                             let path = record_audio(None).await?;
+                                            let compressed_path = compress_audio(path.clone());
                                             let request = check_audio(
                                                 api_key,
-                                                path.to_string_lossy().into_owned(),
+                                                compressed_path.to_string_lossy().into_owned(),
                                                 ModulateReqConfig {
                                                     behaviors: &ALL_BEHAVIOR,
                                                     produce_summary: true,
@@ -173,7 +172,16 @@ async fn main() {
                                             )
                                             .await;
 
+                                            dbg!(&request);
+
                                             if let Err(e) = fs::remove_file(&path).await {
+                                                eprintln!(
+                                                    "Error deleting local file recording: {}",
+                                                    e
+                                                );
+                                            }
+
+                                            if let Err(e) = fs::remove_file(&compressed_path).await {
                                                 eprintln!(
                                                     "Error deleting local file recording: {}",
                                                     e
