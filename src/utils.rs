@@ -64,7 +64,7 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     // --- Mozilla & Browser Infrastructure ---
     "mozilla.net",
     "firefoxusercontent.com",
-    "https://mozilla.com",
+    "mozilla.com",
 
     // --- Social & App Media CDNs (Private/Single-Tenant) ---
     "fbcdn.net",

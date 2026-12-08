@@ -1,5 +1,9 @@
 use std::{
-    collections::VecDeque, fs::{File, create_dir_all}, path::PathBuf, time::{Duration, Instant},
+    collections::VecDeque,
+    fs::{File, create_dir_all},
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
 };
 
 use reqwest::{
@@ -52,56 +56,82 @@ pub async fn check_audio<'a>(
         .map_err(|e| format!("Failed to parse Modulate response: {e}"))
 }
 
-pub fn get_audio_client(direction: Direction) -> Result<AudioCaptureClient, String> {
+fn get_audio_client(
+    endpoint_direction: Direction,
+    stream_direction: Direction,
+) -> Result<(AudioClient, AudioCaptureClient), String> {
     if initialize_mta().is_err() {
         return Err(format!("Failed to init audio COM"));
     }
 
-    let mut audio_cl = AudioClient::new_default_device_client(direction)
+    let mut audio_cl = AudioClient::new_default_device_client(endpoint_direction)
         .map_err(|e| format!("Error creating audio client - {}", e.to_string()))?;
 
     let (def_time, _) = audio_cl
         .get_device_period()
         .map_err(|e| format!("Error getting device period - {}", e.to_string()))?;
 
-    let wavefmt = WaveFormat::new(16, 16, SampleType::Int, 44100, 2, None);
+    let wavefmt = WaveFormat::new(32, 32, SampleType::Float, 44100, 2, None);
 
-    let stream_mode = StreamMode::EventsShared {
+    let stream_mode = StreamMode::PollingShared {
         autoconvert: true,
         buffer_duration_hns: def_time,
     };
 
     audio_cl
-        .initialize_client(&wavefmt, direction, stream_mode, None)
+        .initialize_client(&wavefmt, stream_direction, stream_mode, None)
         .map_err(|e| format!("Error initializing audio client - {}", e.to_string()))?;
+
+    audio_cl
+        .start_stream()
+        .map_err(|e| format!("Error starting audio stream - {}", e))?;
 
     let audio_capture_client = audio_cl
         .get_audiocaptureclient()
         .map_err(|e| format!("Error creating audio capture client - {}", e.to_string()))?;
 
-    Ok(audio_capture_client)
+    Ok((audio_cl, audio_capture_client))
 }
 
 pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, String> {
     let duration = record_duration.unwrap_or(Duration::from_mins(5));
 
+    tokio::task::spawn_blocking(move || record_audio_blocking(duration))
+        .await
+        .map_err(|e| format!("Audio recording task failed: {e}"))?
+}
+
+fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
     let mut audio_deque: VecDeque<u8> = VecDeque::new();
+
+    let (audio_client, audio_capture_client) =
+        get_audio_client(Direction::Render, Direction::Capture)?;
 
     let instant = Instant::now();
 
-    let audio_capture_client = get_audio_client(Direction::Render)?;
-
     while instant.elapsed() < duration {
-        let _ = audio_capture_client
-            .read_from_device_to_deque(&mut audio_deque)
-            .map_err(|e| format!("Error reading audio device to deque - {}", e.to_string()))?;
+        if matches!(
+            audio_capture_client
+                .get_next_packet_size()
+                .map_err(|e| format!("Error checking audio packet size - {e}"))?,
+            Some(frames) if frames > 0
+        ) {
+            audio_capture_client
+                .read_from_device_to_deque(&mut audio_deque)
+                .map_err(|e| format!("Error reading audio device to deque - {}", e.to_string()))?;
+        } else {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
+
+    audio_client
+        .stop_stream()
+        .map_err(|e| format!("Error stopping audio stream - {e}"))?;
 
     let audio_file_name = Uuid::new_v4().to_string() + ".wav";
     let dir = PathBuf::from("recordings");
 
-    create_dir_all(&dir)
-        .map_err(|e| format!("Error creating dir: {}", e))?;
+    create_dir_all(&dir).map_err(|e| format!("Error creating dir: {}", e))?;
 
     let path = dir.join(audio_file_name);
 
@@ -122,6 +152,14 @@ pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, 
 }
 
 pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool, String> {
+    let delay = wait_time.unwrap_or(Duration::from_secs(15));
+
+    tokio::task::spawn_blocking(move || is_audio_devices_active_blocking(delay))
+        .await
+        .map_err(|e| format!("Audio device check task failed: {e}"))?
+}
+
+fn is_audio_devices_active_blocking(delay: Duration) -> Result<bool, String> {
     if initialize_mta().is_err() {
         return Err(format!("Failed to init audio COM"));
     }
@@ -140,8 +178,6 @@ pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool
         .get_iaudiosessionmanager()
         .map_err(|e| format!("Error getting audio session manager: {}", e))?;
 
-    let delay = wait_time.unwrap_or(Duration::from_secs(15));
-
     let elapsed = Instant::now();
 
     while elapsed.elapsed() < delay {
@@ -149,7 +185,7 @@ pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool
             && let Ok(speaker_enumerator) = speaker_sess_mngr.get_audiosessionenumerator()
         {
             let mut active = (false, false);
-            
+
             for e_item in mic_enumerator.into_iter() {
                 if let Ok(e_val) = e_item
                     && let Ok(state) = e_val.get_state()
@@ -159,7 +195,7 @@ pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool
                     break;
                 }
             }
-            
+
             for e_item in speaker_enumerator.into_iter() {
                 if let Ok(e_val) = e_item
                     && let Ok(state) = e_val.get_state()
@@ -169,8 +205,12 @@ pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool
                     break;
                 }
             }
-            if active.0 && active.1 {return Ok(true);}
+            if active.0 && active.1 {
+                return Ok(true);
+            }
         }
+
+        thread::sleep(Duration::from_millis(100));
     }
 
     Ok(false)

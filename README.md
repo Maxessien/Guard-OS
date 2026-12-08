@@ -20,8 +20,8 @@ detect phishing links and social-engineering threats in real time.
   engineering behavior detection (`src/audio.rs`).
 - **Windows toast notifications** — alerts the user with the flagged domain and
   risk score via `win32_notif` (`src/notification.rs`).
-- **STUN detection** — parses UDP payloads for STUN messages to detect
-  voice/video call initiation (hook for future audio analysis triggers).
+- **STUN detection** — parses outbound UDP payloads for STUN messages to detect
+  voice/video call initiation and trigger audio analysis.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ detect phishing links and social-engineering threats in real time.
 - WinDivert driver — handled automatically via the `vendored` feature of the
   `windivert` crate
 - Administrator privileges (required for kernel-level packet capture)
-- A Modulate API key (only needed for the audio analysis path)
+- A Modulate API key (required at startup)
 
 ## Build & Run
 
@@ -63,5 +63,5 @@ cargo run --release
 ## Notes
 
 - The phishing score threshold is `0.45` (see `src/main.rs`).
-- The audio/Modulate pipeline is implemented but not yet wired into the main
-  loop; STUN detection marks where call-triggered analysis would hook in.
+- The network monitor captures outbound traffic only and reinjects captured
+  packets after inspection.
