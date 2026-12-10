@@ -20,9 +20,10 @@ use url::Url;
 use windivert::{WinDivert, prelude::WinDivertFlags};
 
 use crate::{
-    windows::audio::{check_audio, compress_audio, is_audio_devices_active, record_audio},
+    windows::audio::{compress_audio, is_audio_devices_active, record_audio},
     shared::models::{ModulateReqConfig, SttConfig},
     shared::utils::{self, ALL_BEHAVIOR},
+    shared::audio::check_audio,
 };
 
 struct Handle;
