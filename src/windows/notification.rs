@@ -4,11 +4,8 @@ use win32_notif::{
     notifier::ToastsNotifier,
 };
 
-use crate::models::ModulateBehavior;
+use crate::shared::models::ModulateBehavior;
 
-#[cfg(debug_assertions)]
-const APP_ID: &str = "Microsoft.Windows.Explorer";
-#[cfg(not(debug_assertions))]
 const APP_ID: &str = "Guard-OS";
 
 const AUDIO_FRAUD_BEHAVIORS: &[&str] = &[

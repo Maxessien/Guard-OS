@@ -20,8 +20,8 @@ use wasapi::{
 use wav_io::{header::WavHeader, write_to_file};
 
 use crate::{
-    models::{ModulateReqConfig, ModulateResult},
-    utils,
+    shared::models::{ModulateReqConfig, ModulateResult},
+    shared::utils,
 };
 
 pub async fn check_audio<'a>(
@@ -29,7 +29,6 @@ pub async fn check_audio<'a>(
     audio_file: String,
     config: ModulateReqConfig<'a>,
 ) -> Result<ModulateResult, String> {
-    println!("Checking...");
     let mut headers = HeaderMap::new();
     let api_key = HeaderValue::from_str(&api_key)
         .map_err(|e| format!("Invalid Modulate API key header: {e}"))?;
@@ -104,7 +103,6 @@ pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, 
 }
 
 fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
-    println!("Recording...");
     let mut audio_deque: VecDeque<u8> = VecDeque::new();
 
     let (audio_client, audio_capture_client) =
@@ -150,14 +148,11 @@ fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
 
     write_to_file(&mut file, &WavHeader::new_stereo(), &samples)
         .map_err(|e| format!("Error writing wav file: {}", e))?;
-
-    println!("Recording ended");
-
+    
     Ok(path)
 }
 
 pub fn compress_audio(file_path: PathBuf) -> PathBuf {
-    println!("Compressing...");
     let new_path_dir = PathBuf::from("compressed");
     if create_dir_all(&new_path_dir).is_err() {
         return file_path;

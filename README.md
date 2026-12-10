@@ -40,6 +40,17 @@ cargo build --release
 cargo run --release
 ```
 
+## Create a Windows installer
+
+Build the release executable, then compile `installer.iss` with the Inno Setup
+Compiler (`ISCC.exe installer.iss`). The installer prompts for a Modulate API
+key and saves it for the installing Windows user under
+`%LOCALAPPDATA%\Guard-OS\modulate_api_key` (plain text, protected by the user
+profile's file permissions). It also registers the `Guard-OS` Windows toast
+notification app ID. The `MODULATE_API_KEY` environment variable can still
+override the saved key. The installer is written to
+`target/installer/Guard-OS-Setup-0.1.0.exe`; run Guard-OS as administrator.
+
 ## Project Structure
 
 | File | Purpose |
