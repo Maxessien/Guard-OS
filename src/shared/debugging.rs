@@ -1,23 +1,28 @@
-use std::{fs::File, io::{BufReader, Error}, path::PathBuf};
 use serde::{Deserialize, Serialize};
+use std::{
+    fs::File,
+    io::{Error, Write},
+    path::PathBuf,
+};
+
+use crate::shared::utils::{MAX_IN_MEM_LOG, get_epoch_timestamp};
 
 #[derive(Clone, Serialize, Deserialize)]
-struct LogData {
-    cause: String,
-    file: String,
-    line: String,
-    col: String,
+pub struct LogData {
+    pub cause: String,
+    pub file: String,
+    pub line: u32,
+    pub col: u32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Logs {
-    errors: Vec<LogData>,
-    infos: Vec<LogData>,
-    warnings: Vec<LogData>,
+pub struct Logs {
+    pub log_type: LogType,
+    pub data: LogData,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-enum Audiostate {
+pub enum Audiostate {
     Recording,
     Compressing,
     Auditing,
@@ -25,53 +30,70 @@ enum Audiostate {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-enum FlagType {
+pub enum FlagType {
     Audio,
     Url(String),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Flag {
-    flag_type: FlagType,
-    date: usize,
+pub struct Flag {
+    pub flag_type: FlagType,
+    pub date: u64,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Debugger {
-    audio_state: Audiostate,
-    network_packets_state: u8,
-    logs: Logs,
-    flags: Vec<Flag>,
+pub struct Debugger {
+    pub audio_state: Audiostate,
+    pub logs: Vec<Logs>,
+    pub flags: Vec<Flag>,
+    pub logs_file: String,
+    pub flags_file: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub enum LogType {
+    Errors,
+    Infos,
+    Warnings,
+}
+
+impl Default for Audiostate {
+    fn default() -> Self {
+        Self::Idle
+    }
 }
 
 impl Default for Debugger {
     fn default() -> Self {
         Debugger {
             audio_state: Audiostate::Idle,
-            network_packets_state: 0,
-            logs: Logs {
-                errors: Vec::new(),
-                infos: Vec::new(),
-                warnings: Vec::new(),
-            },
-            flags: Vec::new(),
+            logs: Vec::with_capacity(MAX_IN_MEM_LOG as usize),
+            flags: Vec::with_capacity(MAX_IN_MEM_LOG as usize),
+            logs_file: format!("logs-{}.json", get_epoch_timestamp()),
+            flags_file: format!("flags-{}.json", get_epoch_timestamp()),
         }
     }
 }
 
 impl Debugger {
-    fn load(&self, value: &str) -> Result<Self, Error> {
+    pub fn save_logs(&self, value: &str) -> Result<(), Error> {
         let path = PathBuf::from(value);
-        if !path.exists() {return Ok(self::Debugger::default());}
-        
-        let file = File::open(path)?;
-        let rdr = BufReader::new(file);
-        let parsed = serde_json::from_reader::<_, Debugger>(rdr)?;
 
-        Ok(parsed)
+        let mut file = File::open(path)?;
+        let parsed = serde_json::to_string(&self.logs)?;
+
+        file.write_all(parsed.as_bytes())?;
+        file.flush()?;
+
+        Ok(())
     }
 
-    fn save() {
-        
+    pub fn add_log(&mut self, log_type: LogType, data: LogData) {
+        if self.logs.len() >= MAX_IN_MEM_LOG as usize {
+            let _ = self.save_logs(&self.logs_file);
+            self.logs = Vec::with_capacity(MAX_IN_MEM_LOG as usize);
+            self.logs_file = format!("logs-{}.json", get_epoch_timestamp())
+        }
+
+        self.logs.push(Logs { log_type, data });
     }
 }

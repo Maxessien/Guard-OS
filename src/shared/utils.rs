@@ -1,3 +1,5 @@
+use std::time::{Duration, SystemTime};
+
 
 pub const CHECK_URL: &'static str = "https://platform.modulate.ai/api/velma-2-batch";
 
@@ -132,3 +134,13 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "datadoghq.com",
     "bugsnag.com",
 ];
+
+pub const MAX_IN_MEM_LOG: u16 = 1000;
+
+pub fn get_epoch_secs()-> u64 {
+    SystemTime::UNIX_EPOCH.elapsed().unwrap_or(Duration::from_secs(0)).as_secs()
+}
+
+pub fn get_epoch_timestamp()-> String {
+    humantime::format_rfc3339_millis(SystemTime::UNIX_EPOCH).to_string()
+}

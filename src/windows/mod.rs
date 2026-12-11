@@ -20,10 +20,9 @@ use url::Url;
 use windivert::{WinDivert, prelude::WinDivertFlags};
 
 use crate::{
-    windows::audio::{compress_audio, is_audio_devices_active, record_audio},
-    shared::models::{ModulateReqConfig, SttConfig},
-    shared::utils::{self, ALL_BEHAVIOR},
-    shared::audio::check_audio,
+    shared::{
+        audio::check_audio, debugging::{Audiostate, Debugger, Flag, FlagType, LogData, LogType}, models::{ModulateReqConfig, SttConfig}, utils::{self, ALL_BEHAVIOR, get_epoch_secs},
+    }, windows::audio::{compress_audio, is_audio_devices_active, record_audio},
 };
 
 struct Handle;
@@ -78,10 +77,20 @@ fn load_modulate_api_key() -> Result<String, String> {
 }
 
 pub async fn windows_main() {
+    let debugger = Arc::new(RwLock::new(
+        Debugger::default(),
+    ));
+
+    let debugger_clone = debugger.clone();
     let mod_api_key = match load_modulate_api_key() {
         Ok(key) => key,
         Err(error) => {
-            eprintln!("Failed to load Modulate API key: {error}");
+            debugger.write().await.add_log(LogType::Errors, LogData {
+                cause: format!("Failed to load Modulate API key: {error}"),
+                file: file!().to_string(),
+                line: line!(),
+                col: column!(),
+            });
             return;
         }
     };
@@ -89,7 +98,7 @@ pub async fn windows_main() {
     let app = match WinDivert::network("outbound", 0, WinDivertFlags::new()) {
         Ok(app) => app,
         Err(error) => {
-            eprintln!("Failed to start WinDivert; run Guard-OS as administrator: {error}");
+            // debugger.write().await.logs.errors.push_back(value);
             return;
         }
     };
@@ -113,15 +122,17 @@ pub async fn windows_main() {
 
     let recording_active = Arc::new(RwLock::new(false));
     let mut notification_sent = HashMap::<String, Instant>::new();
-
     loop {
-        let recording_active_clone = recording_active.clone();
-
         let packet = match app.recv(Some(&mut buffer)) {
             Ok(packet) => packet,
             Err(error) => {
-                eprintln!("Failed to receive outbound network packet: {error}");
-                break;
+                debugger_clone.write().await.add_log(LogType::Errors, LogData {
+                    cause: format!("Failed to receive outbound network packet: {error}"),
+                    col: column!(),
+                    file: file!().to_string(),
+                    line: line!(),
+                });
+                continue;
             }
         };
 
@@ -162,6 +173,11 @@ pub async fn windows_main() {
                                     );
                                 }
                                 Ok(_) => {
+                                    let mut writer = debugger_clone.write().await;
+                                    writer.flags.push(Flag {
+                                        date: get_epoch_secs(),
+                                        flag_type: FlagType::Url(first_url.clone()),
+                                    });
                                     notification_sent.insert(domain.to_string(), Instant::now());
                                 }
                             }
@@ -175,21 +191,31 @@ pub async fn windows_main() {
                     match details {
                         TransportDetails::Udp(pack) => {
                             if Message::from_bytes(pack.payload).is_ok() {
-                                let mut recording_active = recording_active_clone.write().await;
-                                if !*recording_active {
-                                    *recording_active = true;
-                                    drop(recording_active);
+                                let mut is_recording_active = recording_active.write().await;
+                                if !*is_recording_active {
+                                    *is_recording_active = true;
+                                    drop(is_recording_active);
 
                                     let api_key = mod_api_key.clone();
-                                    let recording_active_task = recording_active_clone.clone();
+                                    let recording_active_task = recording_active.clone();
+                                    let debugger_clone = debugger_clone.clone();
                                     tokio::spawn(async move {
                                         let result: Result<(), String> = async {
                                             if !is_audio_devices_active(None).await? {
                                                 return Ok(());
                                             }
 
+                                            {
+                                                debugger_clone.write().await.audio_state = Audiostate::Recording;
+                                            };
                                             let path = record_audio(None).await?;
+                                            {
+                                                debugger_clone.write().await.audio_state = Audiostate::Compressing
+                                            }
                                             let compressed_path = compress_audio(path.clone());
+                                            {
+                                                debugger_clone.write().await.audio_state = Audiostate::Auditing
+                                            }
                                             let request = check_audio(
                                                 api_key,
                                                 compressed_path.to_string_lossy().into_owned(),
@@ -203,8 +229,9 @@ pub async fn windows_main() {
                                                 },
                                             )
                                             .await;
-
-                                            dbg!(&request);
+                                            {
+                                                debugger_clone.write().await.audio_state = Audiostate::Idle
+                                            }
 
                                             if let Err(e) = fs::remove_file(&path).await {
                                                 eprintln!(
@@ -239,7 +266,7 @@ pub async fn windows_main() {
                                         *recording_active_task.write().await = false;
                                     });
                                 } else {
-                                    drop(recording_active);
+                                    drop(is_recording_active);
                                 }
                             }
                         }
