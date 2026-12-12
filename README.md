@@ -27,9 +27,9 @@ detect phishing links and social-engineering threats in real time.
 
 - Windows 10/11 (WinDivert, WASAPI, and toast notifications are Windows-only)
 - Rust toolchain with edition 2024 support
-- WinDivert driver — handled automatically via the `vendored` feature of the
-  `windivert` crate
-- Administrator privileges (required for kernel-level packet capture)
+- WinDivert 2.2.2 x64 runtime and driver — bundled by the installer
+- Administrator privileges (the installed app prompts for elevation to capture
+  network traffic)
 - A Modulate API key (required at startup)
 
 ## Build & Run
@@ -43,13 +43,16 @@ cargo run --release
 ## Create a Windows installer
 
 Build the release executable, then compile `installer.iss` with the Inno Setup
-Compiler (`ISCC.exe installer.iss`). The installer prompts for a Modulate API
-key and saves it for the installing Windows user under
+Compiler (`ISCC.exe installer.iss`). The installer installs the WinDivert
+runtime and signed driver file alongside the app; WinDivert loads the driver
+when the elevated app starts. It then prompts for a Modulate API key and saves
+it for the installing Windows user under
 `%LOCALAPPDATA%\Guard-OS\modulate_api_key` (plain text, protected by the user
 profile's file permissions). It also registers the `Guard-OS` Windows toast
 notification app ID. The `MODULATE_API_KEY` environment variable can still
 override the saved key. The installer is written to
-`target/installer/Guard-OS-Setup-0.1.0.exe`; run Guard-OS as administrator.
+`target/installer/Guard-OS-Setup-0.1.0.exe`. The installed shortcuts prompt for
+administrator approval when launched.
 
 ## Project Structure
 

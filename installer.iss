@@ -6,14 +6,15 @@ AppId={{B090B88A-3E49-4E9D-9E1E-17B17DAD40E8}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Guard-OS
-DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
-UninstallDisplayIcon={app}\guard-os.exe
+UninstallDisplayIcon={app}\guard-os.ico
+SetupIconFile=installer\guard-os.ico
 OutputDir=target\installer
 OutputBaseFilename=Guard-OS-Setup-{#AppVersion}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -24,16 +25,21 @@ Name: "{app}\compressed"; Permissions: users-modify
 
 [Files]
 Source: "target\release\guard-os.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "installer\guard-os.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "installer\windivert\x64\WinDivert.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "installer\windivert\x64\WinDivert64.sys"; DestDir: "{app}"; Flags: ignoreversion
+Source: "installer\windivert\LICENSE"; DestDir: "{app}"; DestName: "WinDivert-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Guard-OS"; Filename: "{app}\guard-os.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\Guard-OS"; Filename: "{app}\guard-os.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Guard-OS"; Filename: "{app}\guard-os.exe"; IconFilename: "{app}\guard-os.ico"; WorkingDir: "{app}"
+Name: "{autodesktop}\Guard-OS"; Filename: "{app}\guard-os.exe"; IconFilename: "{app}\guard-os.ico"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Guard-OS"; ValueType: string; ValueName: "DisplayName"; ValueData: "Guard-OS"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"; ValueType: string; ValueName: "{app}\guard-os.exe"; ValueData: "~ RUNASADMIN"; Flags: uninsdeletevalue
 
 [Code]
 var
