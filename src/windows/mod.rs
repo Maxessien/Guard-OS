@@ -10,7 +10,7 @@ use std::sync::{Arc, RwLock};
 use crate::shared::{config::AppConfig, debugging::Debugger, utils::log_error};
 
 pub async fn windows_main() {
-    let configs = Arc::new(RwLock::new(AppConfig::default()));
+    let configs = Arc::new(RwLock::new(AppConfig::init()));
     let default_config = AppConfig::default();
     let debugger = Arc::new(RwLock::new(Debugger::default()));
 

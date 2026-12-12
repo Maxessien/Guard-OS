@@ -1,4 +1,4 @@
-use std::{panic::Location, sync::{Arc, RwLock}, time::{Duration, SystemTime}};
+use std::{panic::Location, sync::{RwLock}, time::{Duration, SystemTime}};
 
 use crate::shared::{config::AppConfig, debugging::{Debugger, LogData, LogType}};
 

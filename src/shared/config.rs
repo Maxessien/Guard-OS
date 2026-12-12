@@ -1,3 +1,7 @@
+use std::{
+    fs::File, io::{BufReader, BufWriter, Error, Write}, path::PathBuf,
+};
+
 use serde::{Deserialize, Serialize};
 
 use crate::shared::utils::ALL_BEHAVIOR;
@@ -64,4 +68,38 @@ impl Default for AppConfig {
     }
 }
 
-impl AppConfig {}
+impl AppConfig {
+    fn load() -> Result<Self, Error> {
+        let path = PathBuf::from("configs.json");
+        
+        let file = if !path.exists() {
+            File::create_new(path)?
+        } else {
+            File::open(path)?
+        };
+        
+        let rdr = BufReader::new(file);
+        let parsed: Self = serde_json::from_reader(rdr)?;
+        
+        Ok(parsed)
+    }
+
+    pub fn init()-> Self {
+        match Self::load() {
+            Ok(v)=> v,
+            Err(_)=> AppConfig::default()
+        }
+    }
+
+    pub fn save(&self)-> Result<(), Error> {
+        let path = PathBuf::from("configs.json");
+        let file = File::create(path)?;
+
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer(&mut writer, &self)?;
+
+        writer.flush()?;
+
+        Ok(())
+    }
+}
