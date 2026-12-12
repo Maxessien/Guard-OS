@@ -1,9 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{File, create_dir_all}, io::{Error, Write}, path::PathBuf,
+    fs::{File, create_dir_all}, io::{Error, Write},
 };
 
-use crate::shared::{config::AppConfig, utils::get_epoch_timestamp};
+use crate::shared::{
+    config::AppConfig,
+    utils::{get_epoch_timestamp, resolve_resource_path},
+};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LogData {
@@ -74,7 +77,7 @@ impl Default for Debugger {
 
 impl Debugger {
     pub fn save_logs(&self, config: &AppConfig) -> Result<(), Error> {
-        let path = PathBuf::from(&config.resources_dir.logs);
+        let path = resolve_resource_path(&config.resources_dir.logs)?;
 
         if !path.exists() {create_dir_all(&path)?;}
 
@@ -88,7 +91,7 @@ impl Debugger {
     }
     
     pub fn save_flags(&self, config: &AppConfig) -> Result<(), Error> {
-        let path = PathBuf::from(&config.resources_dir.flags);
+        let path = resolve_resource_path(&config.resources_dir.flags)?;
 
         if !path.exists() {create_dir_all(&path)?;}
 

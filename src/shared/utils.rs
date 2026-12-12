@@ -1,6 +1,34 @@
-use std::{panic::Location, sync::{RwLock}, time::{Duration, SystemTime}};
+use std::{
+    panic::Location,
+    path::{Path, PathBuf},
+    sync::RwLock,
+    time::{Duration, SystemTime},
+};
 
 use crate::shared::{config::AppConfig, debugging::{Debugger, LogData, LogType}};
+
+pub fn resolve_resource_path(path: impl AsRef<Path>) -> Result<PathBuf, std::io::Error> {
+    let path = path.as_ref();
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+
+    #[cfg(debug_assertions)]
+    let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+
+    #[cfg(not(debug_assertions))]
+    let parent = std::env::current_exe()?
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "executable directory is unavailable",
+            )
+        })?;
+
+    Ok(parent.join(path))
+}
 
 
 pub const CHECK_URL: &'static str = "https://platform.modulate.ai/api/velma-2-batch";
@@ -158,4 +186,28 @@ pub fn log_error(config: &AppConfig, debugger: &RwLock<Debugger>, cause: impl In
             col: location.column(),
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_resource_path;
+    #[cfg(debug_assertions)]
+    use std::path::PathBuf;
+
+    #[test]
+    fn resolves_relative_paths_from_build_or_executable_parent() {
+        let resolved = resolve_resource_path("configs.json").unwrap();
+
+        #[cfg(debug_assertions)]
+        let parent = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+
+        #[cfg(not(debug_assertions))]
+        let parent = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+
+        assert_eq!(resolved, parent.join("configs.json"));
+    }
 }

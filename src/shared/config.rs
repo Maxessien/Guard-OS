@@ -1,10 +1,10 @@
 use std::{
-    fs::File, io::{BufReader, BufWriter, Error, Write}, path::PathBuf,
+    fs::File, io::{BufReader, BufWriter, Error, Write},
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::shared::utils::ALL_BEHAVIOR;
+use crate::shared::utils::{resolve_resource_path, ALL_BEHAVIOR};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ResourcesDir {
@@ -70,18 +70,22 @@ impl Default for AppConfig {
 
 impl AppConfig {
     fn load() -> Result<Self, Error> {
-        let path = PathBuf::from("configs.json");
+        let path = resolve_resource_path("configs.json")?;
         
-        let file = if !path.exists() {
-            File::create_new(path)?
+        if !path.exists() {
+            File::create_new(path)?;
+            let default = AppConfig::default();
+
+            default.save()?;
+
+            Ok(default)
         } else {
-            File::open(path)?
-        };
-        
-        let rdr = BufReader::new(file);
-        let parsed: Self = serde_json::from_reader(rdr)?;
-        
-        Ok(parsed)
+            let file = File::open(path)?;
+            let rdr = BufReader::new(file);
+            let parsed: Self = serde_json::from_reader(rdr)?;
+
+            Ok(parsed)
+        }
     }
 
     pub fn init()-> Self {
@@ -92,7 +96,7 @@ impl AppConfig {
     }
 
     pub fn save(&self)-> Result<(), Error> {
-        let path = PathBuf::from("configs.json");
+        let path = resolve_resource_path("configs.json")?;
         let file = File::create(path)?;
 
         let mut writer = BufWriter::new(file);

@@ -12,7 +12,7 @@ use crate::shared::{
     config::AppConfig,
     debugging::{Audiostate, Debugger},
     models::{ModulateReqConfig, SttConfig},
-    utils::log_error,
+    utils::{self, log_error},
 };
 
 pub fn load_modulate_api_key() -> Result<String, String> {
@@ -87,7 +87,8 @@ impl CallMonitor {
                     .audio_state = Audiostate::Recording;
                 let path = super::audio::record_audio(
                     Duration::from_secs(config.default_recording_interval),
-                    PathBuf::from(&config.resources_dir.recordings),
+                    utils::resolve_resource_path(&config.resources_dir.recordings)
+                        .map_err(|error| error.to_string())?,
                 )
                 .await?;
                 debugger
@@ -96,7 +97,8 @@ impl CallMonitor {
                     .audio_state = Audiostate::Compressing;
                 let compressed_path = super::audio::compress_audio(
                     path.clone(),
-                    PathBuf::from(&config.resources_dir.compressed_audios),
+                    utils::resolve_resource_path(&config.resources_dir.compressed_audios)
+                        .map_err(|error| error.to_string())?,
                 );
                 debugger
                     .write()
