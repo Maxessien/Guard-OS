@@ -34,12 +34,12 @@ impl ClipboardHandler for Handle {
         {
             let prediction = predict_url_detailed(&clipboard_text, &model);
             let domain = psl::domain_str(&clipboard_text).unwrap_or(&clipboard_text);
-            if prediction.score >= 0.45 {
-                let config_guard = self.configs.read();
-                let config = match &config_guard {
-                    Ok(value) => value,
-                    Err(_) => &default_config,
-                };
+            let config_guard = self.configs.read();
+            let config = match &config_guard {
+                Ok(value) => value,
+                Err(_) => &default_config,
+            };
+            if prediction.score >= f32::from(config.url_threat_threshold) / 100.0 {
                 self.debugger
                     .write()
                     .expect("debugger lock poisoned")

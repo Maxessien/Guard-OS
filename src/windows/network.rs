@@ -24,7 +24,14 @@ pub async fn run(
     api_key: String,
 ) {
     let default_config = AppConfig::default();
-    let app = match WinDivert::network("outbound", 0, WinDivertFlags::new()) {
+    let app = match WinDivert::network(
+        match &configs.read() {
+            Ok(v) => &v.network_filter,
+            Err(_) => &default_config.network_filter,
+        },
+        0,
+        WinDivertFlags::new(),
+    ) {
         Ok(app) => app,
         Err(error) => {
             log_error(
@@ -38,11 +45,21 @@ pub async fn run(
             return;
         }
     };
-    let allow_list: HashSet<String> = HashSet::from_iter(
-        utils::NON_USER_FACING_INFRA
+    let mut ignore = match &configs.read() {
+        Ok(v) => &v,
+        Err(_) => &default_config,
+    }
+    .ignore_domains
+    .clone();
+
+    ignore.extend_from_slice(
+        &utils::NON_USER_FACING_INFRA
             .iter()
-            .map(|value| value.to_string()),
+            .map(|v| v.to_string())
+            .collect::<Vec<String>>(),
     );
+    let allow_list: HashSet<String> = HashSet::from_iter(ignore.iter().map(|v| v.to_string()));
+    drop(ignore);
 
     let model = match load_default_model() {
         Ok(model) => model,
@@ -113,11 +130,23 @@ pub async fn run(
                         let domain = psl::domain_str(domain_name).unwrap_or(domain_name);
                         let suffix = psl::suffix_str(domain_name).unwrap_or(domain_name);
                         let prediction = predict_url_detailed(domain, &model);
-                        if prediction.score >= 0.45
+                        let (url_threat_threshold, network_notif_throttle_secs) =
+                            match configs.read() {
+                                Ok(value) => (
+                                    value.url_threat_threshold,
+                                    value.network_notif_throttle_secs,
+                                ),
+                                Err(_) => (
+                                    default_config.url_threat_threshold,
+                                    default_config.network_notif_throttle_secs,
+                                ),
+                            };
+                        if prediction.score >= f32::from(url_threat_threshold) / 100.0
                             && !allow_list.contains(suffix)
                             && !allow_list.contains(domain)
                             && notification_sent.get(domain).map_or(true, |last_sent| {
-                                last_sent.elapsed() > Duration::from_secs(45)
+                                last_sent.elapsed()
+                                    > Duration::from_secs(network_notif_throttle_secs)
                             })
                         {
                             match notification::notify_prediction_block(

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::shared::utils::ALL_BEHAVIOR;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ResourcesDir {
     pub logs: String,
     pub flags: String,
@@ -14,14 +14,14 @@ pub struct ResourcesDir {
     pub recordings: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct EnabledAlerts {
     pub calls: bool,
     pub network_traffic: bool,
     pub clipboard_monitoring: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub batch_max_logs: u32,
     pub batch_max_flags: u32,

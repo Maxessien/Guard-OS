@@ -2,6 +2,7 @@ use std::{
     env::{self, VarError},
     path::PathBuf,
     sync::{Arc, RwLock},
+    time::Duration,
 };
 
 use tokio::{fs, sync::RwLock as AsyncRwLock};
@@ -11,7 +12,7 @@ use crate::shared::{
     config::AppConfig,
     debugging::{Audiostate, Debugger},
     models::{ModulateReqConfig, SttConfig},
-    utils::{ALL_BEHAVIOR, log_error},
+    utils::log_error,
 };
 
 pub fn load_modulate_api_key() -> Result<String, String> {
@@ -67,8 +68,16 @@ impl CallMonitor {
         let recording_active = self.recording_active.clone();
         tokio::spawn(async move {
             let default_config = AppConfig::default();
+            let config = match configs.read() {
+                Ok(value) => value.clone(),
+                Err(_) => default_config.clone(),
+            };
             let result: Result<(), String> = async {
-                if !super::audio::is_audio_devices_active(None).await? {
+                if !super::audio::is_audio_devices_active(Duration::from_secs(
+                    config.default_is_audio_active_wait_time,
+                ))
+                .await?
+                {
                     return Ok(());
                 }
 
@@ -76,21 +85,33 @@ impl CallMonitor {
                     .write()
                     .expect("debugger lock poisoned")
                     .audio_state = Audiostate::Recording;
-                let path = super::audio::record_audio(None).await?;
+                let path = super::audio::record_audio(
+                    Duration::from_secs(config.default_recording_interval),
+                    PathBuf::from(&config.resources_dir.recordings),
+                )
+                .await?;
                 debugger
                     .write()
                     .expect("debugger lock poisoned")
                     .audio_state = Audiostate::Compressing;
-                let compressed_path = super::audio::compress_audio(path.clone());
+                let compressed_path = super::audio::compress_audio(
+                    path.clone(),
+                    PathBuf::from(&config.resources_dir.compressed_audios),
+                );
                 debugger
                     .write()
                     .expect("debugger lock poisoned")
                     .audio_state = Audiostate::Auditing;
+                let behaviors = config
+                    .audio_threat_behaviors
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>();
                 let request = check_audio(
                     api_key,
                     compressed_path.to_string_lossy().into_owned(),
                     ModulateReqConfig {
-                        behaviors: &ALL_BEHAVIOR,
+                        behaviors: &behaviors,
                         produce_summary: true,
                         stt: SttConfig {
                             emotion_signal: true,

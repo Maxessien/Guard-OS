@@ -50,15 +50,13 @@ fn get_audio_client(
     Ok((audio_cl, audio_capture_client))
 }
 
-pub async fn record_audio(record_duration: Option<Duration>) -> Result<PathBuf, String> {
-    let duration = record_duration.unwrap_or(Duration::from_mins(1));
-
-    tokio::task::spawn_blocking(move || record_audio_blocking(duration))
+pub async fn record_audio(duration: Duration, recordings_dir: PathBuf) -> Result<PathBuf, String> {
+    tokio::task::spawn_blocking(move || record_audio_blocking(duration, recordings_dir))
         .await
         .map_err(|e| format!("Audio recording task failed: {e}"))?
 }
 
-fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
+fn record_audio_blocking(duration: Duration, recordings_dir: PathBuf) -> Result<PathBuf, String> {
     let mut audio_deque: VecDeque<u8> = VecDeque::new();
 
     let (audio_client, audio_capture_client) =
@@ -86,7 +84,7 @@ fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
         .map_err(|e| format!("Error stopping audio stream - {e}"))?;
 
     let audio_file_name = Uuid::new_v4().to_string() + ".wav";
-    let dir = PathBuf::from("recordings");
+    let dir = recordings_dir;
 
     create_dir_all(&dir).map_err(|e| format!("Error creating dir: {}", e))?;
 
@@ -108,8 +106,8 @@ fn record_audio_blocking(duration: Duration) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub fn compress_audio(file_path: PathBuf) -> PathBuf {
-    let new_path_dir = PathBuf::from("compressed");
+pub fn compress_audio(file_path: PathBuf, compressed_dir: PathBuf) -> PathBuf {
+    let new_path_dir = compressed_dir;
     if create_dir_all(&new_path_dir).is_err() {
         return file_path;
     }
@@ -130,9 +128,7 @@ pub fn compress_audio(file_path: PathBuf) -> PathBuf {
     }
 }
 
-pub async fn is_audio_devices_active(wait_time: Option<Duration>) -> Result<bool, String> {
-    let delay = wait_time.unwrap_or(Duration::from_secs(15));
-
+pub async fn is_audio_devices_active(delay: Duration) -> Result<bool, String> {
     tokio::task::spawn_blocking(move || is_audio_devices_active_blocking(delay))
         .await
         .map_err(|e| format!("Audio device check task failed: {e}"))?
