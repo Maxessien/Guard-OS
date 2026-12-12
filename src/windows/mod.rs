@@ -5,7 +5,12 @@ mod call_monitor;
 mod clipboard;
 mod network;
 
-use std::sync::{Arc, RwLock};
+use std::{
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+
+use tokio::time::sleep;
 
 use crate::shared::{config::AppConfig, debugging::Debugger, utils::log_error};
 
@@ -13,6 +18,29 @@ pub async fn windows_main() {
     let configs = Arc::new(RwLock::new(AppConfig::init()));
     let default_config = AppConfig::default();
     let debugger = Arc::new(RwLock::new(Debugger::default()));
+
+    let debugger_clone = debugger.clone();
+    let configs_clone = configs.clone();
+
+    // Run periodic saves of debugger logs and flags
+    tokio::task::spawn(async move {
+        let default = AppConfig::default();
+        loop {
+            if let Ok(db) = debugger_clone.read()
+                && let Ok(cf) = configs_clone.read()
+            {
+                let _ = db.save_flags(&cf);
+                let _ = db.save_logs(&cf);
+            }
+            
+            let cooldown = match &configs_clone.read() {
+                Ok(cf)=> cf,
+                Err(_)=> &default,
+            }.debugger_save_cooldown;
+            
+            sleep(Duration::from_secs(cooldown)).await;
+        }
+    });
 
     let api_key = match call_monitor::load_modulate_api_key() {
         Ok(key) => key,

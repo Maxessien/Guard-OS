@@ -35,6 +35,7 @@ pub struct AppConfig {
     pub ignore_domains: Vec<String>,
     pub resources_dir: ResourcesDir,
     pub enabled_alerts: EnabledAlerts,
+    pub debugger_save_cooldown: u64,
 }
 
 impl Default for AppConfig {
@@ -48,6 +49,7 @@ impl Default for AppConfig {
             network_notif_throttle_secs: 45,
             url_threat_threshold: 45,
             audit_dns_ports: vec![53, 5353],
+            debugger_save_cooldown: 60,
             audio_threat_behaviors: ALL_BEHAVIOR
                 .iter()
                 .map(|v| v.to_string())

@@ -5,7 +5,10 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use crate::shared::{config::AppConfig, debugging::{Debugger, LogData, LogType}};
+use crate::shared::{
+    config::AppConfig,
+    debugging::{Debugger, LogData, LogType},
+};
 
 pub fn resolve_resource_path(path: impl AsRef<Path>) -> Result<PathBuf, std::io::Error> {
     let path = path.as_ref();
@@ -29,7 +32,6 @@ pub fn resolve_resource_path(path: impl AsRef<Path>) -> Result<PathBuf, std::io:
 
     Ok(parent.join(path))
 }
-
 
 pub const CHECK_URL: &'static str = "https://platform.modulate.ai/api/velma-2-batch";
 
@@ -73,7 +75,6 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "ggpht.com",
     "recaptcha.net",
     "urchin.com",
-
     // --- Microsoft & Windows OS Telemetry / Updates ---
     "msftncsi.com",
     "msftconnecttest.com",
@@ -85,19 +86,16 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "aka.ms",
     "skypeassets.com",
     "licdn.com",
-
     // --- Apple & iOS/macOS Background Services ---
     "apple-dns.net",
     "mzstatic.com",
     "cdn-apple.com",
     "icloud-content.com",
     "aaplimg.com",
-
     // --- Mozilla & Browser Infrastructure ---
     "mozilla.net",
     "firefoxusercontent.com",
     "mozilla.com",
-
     // --- Social & App Media CDNs (Private/Single-Tenant) ---
     "fbcdn.net",
     "fbsbx.com",
@@ -124,7 +122,6 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "media-amazon.com",
     "ssl-images-amazon.com",
     "paypalobjects.com",
-
     // --- Core Infrastructure CDNs & DNS ---
     "akamaiedge.net",
     "akadns.net",
@@ -140,7 +137,6 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "unpkg.com",
     "cdnjs.com",
     "wsimg.com",
-
     // --- Time Sync, SSL/TLS Certificates & Analytics Pixels ---
     "ntp.org",
     "digicert.com",
@@ -165,12 +161,11 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "bugsnag.com",
 ];
 
-pub fn get_epoch_secs()-> u64 {
-    SystemTime::UNIX_EPOCH.elapsed().unwrap_or(Duration::from_secs(0)).as_secs()
-}
-
-pub fn get_epoch_timestamp()-> String {
-    humantime::format_rfc3339_millis(SystemTime::UNIX_EPOCH).to_string()
+pub fn get_epoch_secs() -> u64 {
+    SystemTime::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or(Duration::from_secs(0))
+        .as_secs()
 }
 
 #[track_caller]

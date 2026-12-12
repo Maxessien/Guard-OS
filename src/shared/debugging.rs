@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use std::{
     fs::{File, create_dir_all}, io::{Error, Write},
 };
 
 use crate::shared::{
     config::AppConfig,
-    utils::{get_epoch_timestamp, resolve_resource_path},
+    utils::{resolve_resource_path},
 };
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -69,8 +70,8 @@ impl Default for Debugger {
             audio_state: Audiostate::Idle,
             logs: Vec::with_capacity(100_000 as usize),
             flags: Vec::with_capacity(100_000 as usize),
-            logs_file: format!("logs-{}.json", get_epoch_timestamp()),
-            flags_file: format!("flags-{}.json", get_epoch_timestamp()),
+            logs_file: format!("logs-{}.json", Uuid::new_v4().to_string()),
+            flags_file: format!("flags-{}.json", Uuid::new_v4().to_string()),
         }
     }
 }
@@ -81,7 +82,8 @@ impl Debugger {
 
         if !path.exists() {create_dir_all(&path)?;}
 
-        let mut file = File::open(path.join(&self.logs_file))?;
+        let new_path = path.join(&self.logs_file);
+        let mut file = File::create(new_path)?;
         let parsed = serde_json::to_string(&self.logs)?;
 
         file.write_all(parsed.as_bytes())?;
@@ -95,7 +97,7 @@ impl Debugger {
 
         if !path.exists() {create_dir_all(&path)?;}
 
-        let mut file = File::open(path.join(&self.flags_file))?;
+        let mut file = File::create(path.join(&self.flags_file))?;
         let parsed = serde_json::to_string(&self.flags)?;
 
         file.write_all(parsed.as_bytes())?;
@@ -108,7 +110,7 @@ impl Debugger {
         if self.logs.len() >= config.batch_max_logs as usize {
             let _ = self.save_logs(config);
             self.logs.clear();
-            self.logs_file = format!("logs-{}.json", get_epoch_timestamp())
+            self.logs_file = format!("logs-{}.json", Uuid::new_v4().to_string())
         }
 
         self.logs.push(Logs { log_type, data });
@@ -118,7 +120,7 @@ impl Debugger {
         if self.flags.len() >= config.batch_max_flags as usize {
             let _ = self.save_flags(config);
             self.flags.clear();
-            self.flags_file = format!("flags-{}.json", get_epoch_timestamp())
+            self.flags_file = format!("flags-{}.json", Uuid::new_v4().to_string())
         }
 
         self.flags.push(flag);
