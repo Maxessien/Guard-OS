@@ -1,4 +1,6 @@
-use std::time::{Duration, SystemTime};
+use std::{panic::Location, sync::{Arc, RwLock}, time::{Duration, SystemTime}};
+
+use crate::shared::{config::AppConfig, debugging::{Debugger, LogData, LogType}};
 
 
 pub const CHECK_URL: &'static str = "https://platform.modulate.ai/api/velma-2-batch";
@@ -135,12 +137,25 @@ pub const NON_USER_FACING_INFRA: &[&str] = &[
     "bugsnag.com",
 ];
 
-pub const MAX_IN_MEM_LOG: u16 = 1000;
-
 pub fn get_epoch_secs()-> u64 {
     SystemTime::UNIX_EPOCH.elapsed().unwrap_or(Duration::from_secs(0)).as_secs()
 }
 
 pub fn get_epoch_timestamp()-> String {
     humantime::format_rfc3339_millis(SystemTime::UNIX_EPOCH).to_string()
+}
+
+#[track_caller]
+pub fn log_error(config: &AppConfig, debugger: &RwLock<Debugger>, cause: impl Into<String>) {
+    let location = Location::caller();
+    debugger.write().expect("debugger lock poisoned").add_log(
+        config,
+        LogType::Errors,
+        LogData {
+            cause: cause.into(),
+            file: location.file().to_string(),
+            line: location.line(),
+            col: location.column(),
+        },
+    );
 }

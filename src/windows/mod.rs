@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, HashSet},
     env::{self, VarError},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, RwLock},
     time::{Duration, Instant},
 };
 
@@ -15,31 +15,68 @@ use packet_parser::{LinkType, TransportDetails};
 use phishnano::{load_default_model, predict_url_detailed};
 use simple_dns::{Packet, QTYPE, TYPE};
 use stun_types::message::Message;
-use tokio::{fs, sync::RwLock};
+use tokio::{fs, sync::RwLock as AsyncRwLock};
 use url::Url;
 use windivert::{WinDivert, prelude::WinDivertFlags};
 
 use crate::{
     shared::{
-        audio::check_audio, debugging::{Audiostate, Debugger, Flag, FlagType, LogData, LogType}, models::{ModulateReqConfig, SttConfig}, utils::{self, ALL_BEHAVIOR, get_epoch_secs},
-    }, windows::audio::{compress_audio, is_audio_devices_active, record_audio},
+        audio::check_audio,
+        config::AppConfig,
+        debugging::{Audiostate, Debugger, Flag, FlagType},
+        models::{ModulateReqConfig, SttConfig},
+        utils::{self, ALL_BEHAVIOR, get_epoch_secs, log_error},
+    },
+    windows::audio::{compress_audio, is_audio_devices_active, record_audio},
 };
 
-struct Handle;
+struct Handle {
+    debugger: Arc<RwLock<Debugger>>,
+    configs: Arc<RwLock<AppConfig>>,
+}
 
 impl ClipboardHandler for Handle {
     fn on_clipboard_change(&mut self) -> clipboard_master::CallbackResult {
+        let def = AppConfig::default();
         if let Ok(clipboard_text) = get_clipboard_string()
+            && match &self.configs.read() {
+                Ok(v) => &v,
+                Err(_) => &def,
+            }
+            .enabled_alerts
+            .clipboard_monitoring
             && Url::parse(&clipboard_text).is_ok()
             && let Ok(model) = load_default_model()
         {
             let prediction = predict_url_detailed(&clipboard_text, &model);
             let domain = psl::domain_str(&clipboard_text).unwrap_or(&clipboard_text);
             if prediction.score >= 0.45 {
+                let config_guard = self.configs.read();
+                let config = match &config_guard {
+                    Ok(value) => value,
+                    Err(_) => &def,
+                };
+                self.debugger
+                    .write()
+                    .expect("debugger lock poisoned")
+                    .add_flag(
+                        &config,
+                        Flag {
+                            date: get_epoch_secs(),
+                            flag_type: FlagType::Url(clipboard_text.clone()),
+                        },
+                    );
                 if let Err(error) =
                     notification::notify_prediction_block(domain, prediction.score as f32)
                 {
-                    eprintln!("Failed to show clipboard threat notification: {error}");
+                    log_error(
+                        match &self.configs.read() {
+                            Ok(v) => &v,
+                            Err(_) => &def,
+                        },
+                        &self.debugger,
+                        format!("Failed to show clipboard threat notification: {error}"),
+                    );
                 }
             }
         };
@@ -77,20 +114,22 @@ fn load_modulate_api_key() -> Result<String, String> {
 }
 
 pub async fn windows_main() {
-    let debugger = Arc::new(RwLock::new(
-        Debugger::default(),
-    ));
+    let app_configs = Arc::new(RwLock::new(AppConfig::default()));
+    let app_configs_default = AppConfig::default();
+    let debugger = Arc::new(RwLock::new(Debugger::default()));
 
     let debugger_clone = debugger.clone();
     let mod_api_key = match load_modulate_api_key() {
         Ok(key) => key,
         Err(error) => {
-            debugger.write().await.add_log(LogType::Errors, LogData {
-                cause: format!("Failed to load Modulate API key: {error}"),
-                file: file!().to_string(),
-                line: line!(),
-                col: column!(),
-            });
+            log_error(
+                match &app_configs.read() {
+                    Ok(v) => &v,
+                    Err(_) => &app_configs_default,
+                },
+                &debugger,
+                format!("Failed to load Modulate API key: {error}"),
+            );
             return;
         }
     };
@@ -98,7 +137,14 @@ pub async fn windows_main() {
     let app = match WinDivert::network("outbound", 0, WinDivertFlags::new()) {
         Ok(app) => app,
         Err(error) => {
-            // debugger.write().await.logs.errors.push_back(value);
+            log_error(
+                match &app_configs.read() {
+                    Ok(v) => &v,
+                    Err(_) => &app_configs_default,
+                },
+                &debugger,
+                error.to_string(),
+            );
             return;
         }
     };
@@ -110,28 +156,43 @@ pub async fn windows_main() {
     let model = match load_default_model() {
         Ok(model) => model,
         Err(error) => {
-            eprintln!("Failed to load phishing model: {error}");
+            log_error(
+                match &app_configs.read() {
+                    Ok(v) => &v,
+                    Err(_) => &app_configs_default,
+                },
+                &debugger,
+                error.to_string(),
+            );
             return;
         }
     };
 
+    let clipboard_debugger = debugger.clone();
+    let cl_configs = app_configs.clone();
     tokio::spawn(async move {
-        let mut master = Master::new(Handle).expect("Handler failed");
+        let mut master = Master::new(Handle {
+            debugger: clipboard_debugger,
+            configs: cl_configs,
+        })
+        .expect("Handler failed");
         master.run().expect("Run failed");
     });
 
-    let recording_active = Arc::new(RwLock::new(false));
+    let recording_active = Arc::new(AsyncRwLock::new(false));
     let mut notification_sent = HashMap::<String, Instant>::new();
     loop {
         let packet = match app.recv(Some(&mut buffer)) {
             Ok(packet) => packet,
             Err(error) => {
-                debugger_clone.write().await.add_log(LogType::Errors, LogData {
-                    cause: format!("Failed to receive outbound network packet: {error}"),
-                    col: column!(),
-                    file: file!().to_string(),
-                    line: line!(),
-                });
+                log_error(
+                    match &app_configs.read() {
+                        Ok(v) => &v,
+                        Err(_) => &app_configs_default,
+                    },
+                    &debugger_clone,
+                    format!("Failed to receive outbound network packet: {error}"),
+                );
                 continue;
             }
         };
@@ -139,8 +200,19 @@ pub async fn windows_main() {
         match packet_parser::parse(LinkType::RAW, &packet.data) {
             Ok(parsed) => {
                 if let Some(trans) = &parsed.transport
+                    && match &app_configs.read() {
+                        Ok(value) => &value,
+                        Err(_) => &app_configs_default,
+                    }
+                    .enabled_alerts
+                    .network_traffic
                     && let Some(dest) = trans.destination_port
-                    && (dest == 53 || dest == 5353)
+                    && match &app_configs.read() {
+                        Ok(value) => &value,
+                        Err(_) => &app_configs_default,
+                    }
+                    .audit_dns_ports
+                    .contains(&dest)
                     && let Some(pack) = trans.payload
                     && let Ok(lookup) = Packet::parse(pack)
                 {
@@ -168,16 +240,29 @@ pub async fn windows_main() {
                                 prediction.score as f32,
                             ) {
                                 Err(error) => {
-                                    eprintln!(
-                                        "Failed to show network threat notification: {error}"
+                                    log_error(
+                                        match &app_configs.read() {
+                                            Ok(v) => &v,
+                                            Err(_) => &app_configs_default,
+                                        },
+                                        &debugger,
+                                        error.to_string(),
                                     );
                                 }
                                 Ok(_) => {
-                                    let mut writer = debugger_clone.write().await;
-                                    writer.flags.push(Flag {
-                                        date: get_epoch_secs(),
-                                        flag_type: FlagType::Url(first_url.clone()),
-                                    });
+                                    let config = app_configs.read();
+                                    let mut writer =
+                                        debugger_clone.write().expect("debugger lock poisoned");
+                                    writer.add_flag(
+                                        match &config {
+                                            Ok(v) => &v,
+                                            Err(_) => &app_configs_default,
+                                        },
+                                        Flag {
+                                            date: get_epoch_secs(),
+                                            flag_type: FlagType::Url(first_url.clone()),
+                                        },
+                                    );
                                     notification_sent.insert(domain.to_string(), Instant::now());
                                 }
                             }
@@ -186,6 +271,12 @@ pub async fn windows_main() {
                 }
 
                 if let Some(trans) = parsed.transport
+                    && match &app_configs.read() {
+                        Ok(value) => &value,
+                        Err(_) => &app_configs_default,
+                    }
+                    .enabled_alerts
+                    .calls
                     && let Some(details) = trans.details
                 {
                     match details {
@@ -199,6 +290,8 @@ pub async fn windows_main() {
                                     let api_key = mod_api_key.clone();
                                     let recording_active_task = recording_active.clone();
                                     let debugger_clone = debugger_clone.clone();
+                                    let configs_task = app_configs.clone();
+                                    let configs_task_default = AppConfig::default();
                                     tokio::spawn(async move {
                                         let result: Result<(), String> = async {
                                             if !is_audio_devices_active(None).await? {
@@ -206,15 +299,24 @@ pub async fn windows_main() {
                                             }
 
                                             {
-                                                debugger_clone.write().await.audio_state = Audiostate::Recording;
+                                                debugger_clone
+                                                    .write()
+                                                    .expect("debugger lock poisoned")
+                                                    .audio_state = Audiostate::Recording;
                                             };
                                             let path = record_audio(None).await?;
                                             {
-                                                debugger_clone.write().await.audio_state = Audiostate::Compressing
+                                                debugger_clone
+                                                    .write()
+                                                    .expect("debugger lock poisoned")
+                                                    .audio_state = Audiostate::Compressing
                                             }
                                             let compressed_path = compress_audio(path.clone());
                                             {
-                                                debugger_clone.write().await.audio_state = Audiostate::Auditing
+                                                debugger_clone
+                                                    .write()
+                                                    .expect("debugger lock poisoned")
+                                                    .audio_state = Audiostate::Auditing
                                             }
                                             let request = check_audio(
                                                 api_key,
@@ -230,20 +332,35 @@ pub async fn windows_main() {
                                             )
                                             .await;
                                             {
-                                                debugger_clone.write().await.audio_state = Audiostate::Idle
+                                                debugger_clone
+                                                    .write()
+                                                    .expect("debugger lock poisoned")
+                                                    .audio_state = Audiostate::Idle
                                             }
 
                                             if let Err(e) = fs::remove_file(&path).await {
-                                                eprintln!(
-                                                    "Error deleting local file recording: {}",
-                                                    e
+                                                log_error(
+                                                    match &configs_task.read() {
+                                                        Ok(value) => value,
+                                                        Err(_) => &configs_task_default,
+                                                    },
+                                                    &debugger_clone,
+                                                    format!(
+                                                        "Error deleting local file recording: {e}"
+                                                    ),
                                                 );
                                             }
 
                                             if let Err(e) = fs::remove_file(&compressed_path).await {
-                                                eprintln!(
-                                                    "Error deleting local file recording: {}",
-                                                    e
+                                                log_error(
+                                                    match &configs_task.read() {
+                                                        Ok(value) => value,
+                                                        Err(_) => &configs_task_default,
+                                                    },
+                                                    &debugger_clone,
+                                                    format!(
+                                                        "Error deleting local file recording: {e}"
+                                                    ),
                                                 );
                                             }
 
@@ -251,8 +368,15 @@ pub async fn windows_main() {
                                             if let Err(error) =
                                                 notification::notify_audio_fraud(&mod_res.behaviors)
                                             {
-                                                eprintln!(
-                                                    "Failed to show audio fraud notification: {error}"
+                                                log_error(
+                                                    match &configs_task.read() {
+                                                        Ok(value) => value,
+                                                        Err(_) => &configs_task_default,
+                                                    },
+                                                    &debugger_clone,
+                                                    format!(
+                                                        "Failed to show audio fraud notification: {error}"
+                                                    ),
                                                 );
                                             }
                                             Ok(())
@@ -260,7 +384,14 @@ pub async fn windows_main() {
                                         .await;
 
                                         if let Err(error) = result {
-                                            eprintln!("Audio processing failed: {error}");
+                                            log_error(
+                                                match &configs_task.read() {
+                                                    Ok(value) => value,
+                                                    Err(_) => &configs_task_default,
+                                                },
+                                                &debugger_clone,
+                                                format!("Audio processing failed: {error}"),
+                                            );
                                         }
 
                                         *recording_active_task.write().await = false;
@@ -278,7 +409,14 @@ pub async fn windows_main() {
         };
 
         if let Err(error) = app.send(&packet) {
-            eprintln!("Failed to reinject outbound network packet: {error}");
+            log_error(
+                match &app_configs.read() {
+                    Ok(v) => &v,
+                    Err(_) => &app_configs_default,
+                },
+                &debugger_clone,
+                format!("Failed to reinject outbound network packet: {error}"),
+            );
         }
     }
 }

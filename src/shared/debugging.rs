@@ -1,11 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::File,
-    io::{Error, Write},
-    path::PathBuf,
+    fs::{File, create_dir_all}, io::{Error, Write}, path::PathBuf,
 };
 
-use crate::shared::utils::{MAX_IN_MEM_LOG, get_epoch_timestamp};
+use crate::shared::{config::AppConfig, utils::get_epoch_timestamp};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LogData {
@@ -66,8 +64,8 @@ impl Default for Debugger {
     fn default() -> Self {
         Debugger {
             audio_state: Audiostate::Idle,
-            logs: Vec::with_capacity(MAX_IN_MEM_LOG as usize),
-            flags: Vec::with_capacity(MAX_IN_MEM_LOG as usize),
+            logs: Vec::with_capacity(100_000 as usize),
+            flags: Vec::with_capacity(100_000 as usize),
             logs_file: format!("logs-{}.json", get_epoch_timestamp()),
             flags_file: format!("flags-{}.json", get_epoch_timestamp()),
         }
@@ -75,10 +73,12 @@ impl Default for Debugger {
 }
 
 impl Debugger {
-    pub fn save_logs(&self, value: &str) -> Result<(), Error> {
-        let path = PathBuf::from(value);
+    pub fn save_logs(&self, config: &AppConfig) -> Result<(), Error> {
+        let path = PathBuf::from(&config.resources_dir.logs);
 
-        let mut file = File::open(path)?;
+        if !path.exists() {create_dir_all(&path)?;}
+
+        let mut file = File::open(path.join(&self.logs_file))?;
         let parsed = serde_json::to_string(&self.logs)?;
 
         file.write_all(parsed.as_bytes())?;
@@ -86,14 +86,38 @@ impl Debugger {
 
         Ok(())
     }
+    
+    pub fn save_flags(&self, config: &AppConfig) -> Result<(), Error> {
+        let path = PathBuf::from(&config.resources_dir.flags);
 
-    pub fn add_log(&mut self, log_type: LogType, data: LogData) {
-        if self.logs.len() >= MAX_IN_MEM_LOG as usize {
-            let _ = self.save_logs(&self.logs_file);
-            self.logs = Vec::with_capacity(MAX_IN_MEM_LOG as usize);
+        if !path.exists() {create_dir_all(&path)?;}
+
+        let mut file = File::open(path.join(&self.flags_file))?;
+        let parsed = serde_json::to_string(&self.flags)?;
+
+        file.write_all(parsed.as_bytes())?;
+        file.flush()?;
+
+        Ok(())
+    }
+
+    pub fn add_log(&mut self, config: &AppConfig, log_type: LogType, data: LogData) {
+        if self.logs.len() >= config.batch_max_logs as usize {
+            let _ = self.save_logs(config);
+            self.logs.clear();
             self.logs_file = format!("logs-{}.json", get_epoch_timestamp())
         }
 
         self.logs.push(Logs { log_type, data });
+    }
+
+    pub fn add_flag(&mut self, config: &AppConfig, flag: Flag) {
+        if self.flags.len() >= config.batch_max_flags as usize {
+            let _ = self.save_flags(config);
+            self.flags.clear();
+            self.flags_file = format!("flags-{}.json", get_epoch_timestamp())
+        }
+
+        self.flags.push(flag);
     }
 }

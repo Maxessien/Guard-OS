@@ -1,0 +1,67 @@
+use serde::{Deserialize, Serialize};
+
+use crate::shared::utils::ALL_BEHAVIOR;
+
+#[derive(Serialize, Deserialize)]
+pub struct ResourcesDir {
+    pub logs: String,
+    pub flags: String,
+    pub compressed_audios: String,
+    pub recordings: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct EnabledAlerts {
+    pub calls: bool,
+    pub network_traffic: bool,
+    pub clipboard_monitoring: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AppConfig {
+    pub batch_max_logs: u32,
+    pub batch_max_flags: u32,
+    pub network_filter: String,
+    pub default_is_audio_active_wait_time: u64,
+    pub default_recording_interval: u64,
+    pub network_notif_throttle_secs: u64,
+    pub url_threat_threshold: u8,
+    pub audit_dns_ports: Vec<u16>,
+    pub audio_threat_behaviors: Vec<String>,
+    pub ignore_domains: Vec<String>,
+    pub resources_dir: ResourcesDir,
+    pub enabled_alerts: EnabledAlerts,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        AppConfig {
+            batch_max_logs: 100_000,
+            batch_max_flags: 100_000,
+            network_filter: "outbound".to_string(),
+            default_is_audio_active_wait_time: 15,
+            default_recording_interval: 60,
+            network_notif_throttle_secs: 45,
+            url_threat_threshold: 45,
+            audit_dns_ports: vec![53, 5353],
+            audio_threat_behaviors: ALL_BEHAVIOR
+                .iter()
+                .map(|v| v.to_string())
+                .collect::<Vec<String>>(),
+            ignore_domains: Vec::new(),
+            resources_dir: ResourcesDir {
+                logs: format!("logs"),
+                flags: format!("flags"),
+                compressed_audios: format!("compressed"),
+                recordings: format!("recordings"),
+            },
+            enabled_alerts: EnabledAlerts {
+                calls: true,
+                network_traffic: true,
+                clipboard_monitoring: true,
+            },
+        }
+    }
+}
+
+impl AppConfig {}
