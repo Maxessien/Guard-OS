@@ -12,12 +12,21 @@ use std::{
 
 use tokio::time::sleep;
 
-use crate::shared::{config::AppConfig, debugging::Debugger, utils::log_error};
+use crate::shared::{config::AppConfig, debugging::Debugger, ipc::IpcListener, utils::log_error};
 
 pub async fn windows_main() {
     let configs = Arc::new(RwLock::new(AppConfig::init()));
     let default_config = AppConfig::default();
     let debugger = Arc::new(RwLock::new(Debugger::default()));
+    let listener = match IpcListener::connect() {
+        Ok(ls) => Some(Arc::new(RwLock::new(ls))),
+        Err(e) => {
+            if let Ok(cf) = &configs.read() {
+                log_error(cf, &debugger, e.to_string());
+            }
+            None
+        }
+    };
 
     let debugger_clone = debugger.clone();
     let configs_clone = configs.clone();
@@ -32,12 +41,13 @@ pub async fn windows_main() {
                 let _ = db.save_flags(&cf);
                 let _ = db.save_logs(&cf);
             }
-            
+
             let cooldown = match &configs_clone.read() {
-                Ok(cf)=> cf,
-                Err(_)=> &default,
-            }.debugger_save_cooldown;
-            
+                Ok(cf) => cf,
+                Err(_) => &default,
+            }
+            .debugger_save_cooldown;
+
             sleep(Duration::from_secs(cooldown)).await;
         }
     });

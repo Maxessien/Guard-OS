@@ -1,10 +1,12 @@
 use std::{
-    fs::File, io::{BufReader, BufWriter, Error, Write},
+    fs::File,
+    io::{BufReader, BufWriter, Error, Write},
+    path::Path,
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::shared::utils::{resolve_resource_path, ALL_BEHAVIOR};
+use crate::shared::utils::{ALL_BEHAVIOR, resolve_resource_path};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ResourcesDir {
@@ -73,7 +75,7 @@ impl Default for AppConfig {
 impl AppConfig {
     fn load() -> Result<Self, Error> {
         let path = resolve_resource_path("configs.json")?;
-        
+
         if !path.exists() {
             File::create_new(path)?;
             let default = AppConfig::default();
@@ -90,14 +92,60 @@ impl AppConfig {
         }
     }
 
-    pub fn init()-> Self {
+    pub fn validate(&self) -> bool {
+        self.has_valid_batch_sizes()
+            && self.has_valid_network_settings()
+            && self.has_valid_audio_settings()
+            && self.has_valid_domain_list()
+            && self.has_valid_resource_paths()
+    }
+
+    fn has_valid_batch_sizes(&self) -> bool {
+        const MIN_BATCH_SIZE: u32 = 1_000;
+
+        self.batch_max_logs >= MIN_BATCH_SIZE && self.batch_max_flags >= MIN_BATCH_SIZE
+    }
+
+    fn has_valid_network_settings(&self) -> bool {
+        !self.network_filter.trim().is_empty()
+            && self.url_threat_threshold <= 100
+            && self.audit_dns_ports.iter().all(|port| *port != 0)
+    }
+
+    fn has_valid_audio_settings(&self) -> bool {
+        self.default_recording_interval > 0
+            && self.debugger_save_cooldown > 0
+            && self
+                .audio_threat_behaviors
+                .iter()
+                .all(|behavior| ALL_BEHAVIOR.contains(&behavior.as_str()))
+    }
+
+    fn has_valid_domain_list(&self) -> bool {
+        self.ignore_domains.iter().all(|domain| {
+            !domain.is_empty() && domain.trim() == domain && url::Host::parse(domain).is_ok()
+        })
+    }
+
+    fn has_valid_resource_paths(&self) -> bool {
+        [
+            &self.resources_dir.logs,
+            &self.resources_dir.flags,
+            &self.resources_dir.compressed_audios,
+            &self.resources_dir.recordings,
+        ]
+        .iter()
+        .all(|path| !path.trim().is_empty() && !Path::new(path).as_os_str().is_empty())
+    }
+
+    pub fn init() -> Self {
         match Self::load() {
-            Ok(v)=> v,
-            Err(_)=> AppConfig::default()
+            Ok(v) => v,
+            Err(_) => AppConfig::default(),
         }
     }
 
-    pub fn save(&self)-> Result<(), Error> {
+    pub fn save(&self) -> Result<(), Error> {
         let path = resolve_resource_path("configs.json")?;
         let file = File::create(path)?;
 
