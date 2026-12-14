@@ -19,7 +19,7 @@ pub async fn windows_main() {
     let default_config = AppConfig::default();
     let debugger = Arc::new(RwLock::new(Debugger::default()));
     let listener = match IpcListener::connect() {
-        Ok(ls) => Some(Arc::new(RwLock::new(ls))),
+        Ok(ls) => Some(ls),
         Err(e) => {
             if let Ok(cf) = &configs.read() {
                 log_error(cf, &debugger, e.to_string());
@@ -27,7 +27,7 @@ pub async fn windows_main() {
             None
         }
     };
-
+    
     let debugger_clone = debugger.clone();
     let configs_clone = configs.clone();
 
@@ -67,5 +67,16 @@ pub async fn windows_main() {
         }
     };
 
+    if let Some(mut listen) = listener {
+        let ls_db_clone = debugger.clone();
+        let ls_cf_clone = configs.clone();
+    
+        tokio::task::spawn_blocking(move || {
+            loop {
+                listen.estblish_comm(ls_db_clone.clone(), ls_cf_clone.clone());
+            }
+        });
+    }
+    
     network::run(configs, debugger, api_key).await;
 }
