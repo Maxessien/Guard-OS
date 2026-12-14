@@ -1,0 +1,9 @@
+pub const BACKGROUND: u32 = 0x101419;
+pub const SIDEBAR: u32 = 0x171d24;
+pub const PANEL: u32 = 0x1b232c;
+pub const BORDER: u32 = 0x2b3540;
+pub const TEXT: u32 = 0xe6edf3;
+pub const MUTED: u32 = 0x91a0ad;
+pub const GREEN: u32 = 0x48d597;
+pub const BLUE: u32 = 0x70a7ff;
+pub const AMBER: u32 = 0xf2bd62;

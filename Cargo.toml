@@ -6,7 +6,8 @@ edition = "2024"
 [dependencies]
 clipboard-master = "4.1.0"
 clipboard-win = "=5.4.2"
-httparse = "1.10.1"
+gpui = { version = "0.2.2", optional = true }
+interprocess = "2.4.11"
 packet_parser = "13.4.1"
 phishnano = "0.1.10"
 psl = "2.1.271"
@@ -22,4 +23,12 @@ wasapi = "0.28.0"
 wav_io = "0.1.17"
 win32_notif = "0.15.3"
 windivert = { version = "0.6.0", features = ["vendored"] }
+
+[features]
+gpui = ["dep:gpui"]
+
+[[bin]]
+name = "gui"
+path = "src/bin/gui/main.rs"
+required-features = ["gpui"]
 
