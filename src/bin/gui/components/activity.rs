@@ -7,9 +7,9 @@ pub(crate) fn status_dot(color: u32) -> impl IntoElement {
 }
 
 pub(crate) fn stat_card(
-    label: &'static str,
-    value: &'static str,
-    hint: &'static str,
+    label: String,
+    value: String,
+    hint: String,
     accent: u32,
 ) -> impl IntoElement {
     div()
@@ -55,10 +55,10 @@ pub(crate) fn panel_heading(title: &'static str, subtitle: &'static str) -> impl
 }
 
 pub(crate) fn activity_row(
-    time: &'static str,
-    title: &'static str,
-    detail: &'static str,
-    level: &'static str,
+    time: String,
+    title: String,
+    detail: String,
+    level: String,
     color: u32,
 ) -> impl IntoElement {
     div()
@@ -95,8 +95,8 @@ pub(crate) fn activity_row(
 }
 
 pub(crate) fn status_line(
-    label: &'static str,
-    value: &'static str,
+    label: String,
+    value: String,
     color: u32,
 ) -> impl IntoElement {
     div()

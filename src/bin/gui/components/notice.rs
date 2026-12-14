@@ -2,7 +2,7 @@ use gpui::{FontWeight, IntoElement, ParentElement, Styled, div, rgb};
 
 use crate::theme::{GREEN, MUTED};
 
-pub(crate) fn notice(title: &'static str, message: &'static str) -> impl IntoElement {
+pub(crate) fn notice(title: String, message: String) -> impl IntoElement {
     div()
         .flex()
         .flex_col()

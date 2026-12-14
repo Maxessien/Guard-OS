@@ -3,6 +3,12 @@ use gpui::{
     Styled, Window, WindowBounds, WindowOptions, div, px, rgb, size,
 };
 
+use crate::shared::{
+    config::AppConfig,
+    debugging::{Flag, Logs},
+    ipc::{Ipcstream, Request, Response},
+};
+
 use crate::{
     components::{nav_item, section_label, status_dot},
     pages,
@@ -19,15 +25,26 @@ enum Page {
 
 struct GuardOsUi {
     page: Page,
+    config: Option<AppConfig>,
+    flags: Option<Vec<Flag>>,
+    logs: Option<Vec<Logs>>,
+    connection_error: Option<String>,
 }
 
 impl Render for GuardOsUi {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page_content = match self.page {
-            Page::Overview => pages::overview::render().into_any_element(),
-            Page::Configuration => pages::configuration::render().into_any_element(),
-            Page::Flags => pages::flags::render().into_any_element(),
-            Page::Logs => pages::logs::render().into_any_element(),
+            Page::Overview => pages::overview::render(
+                self.config.as_ref(),
+                self.flags.as_deref(),
+                self.logs.as_deref(),
+            )
+            .into_any_element(),
+            Page::Configuration => {
+                pages::configuration::render(self.config.as_ref()).into_any_element()
+            }
+            Page::Flags => pages::flags::render(self.flags.as_deref()).into_any_element(),
+            Page::Logs => pages::logs::render(self.logs.as_deref()).into_any_element(),
         };
 
         div()
@@ -156,20 +173,27 @@ impl GuardOsUi {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(status_dot(GREEN))
+                            .child(status_dot(if self.connection_error.is_some() {
+                                BLUE
+                            } else {
+                                GREEN
+                            }))
                             .child(
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child("Agent online"),
+                                    .child(if self.connection_error.is_some() {
+                                        "Agent unavailable"
+                                    } else {
+                                        "Agent online"
+                                    }),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child("Preview mode · sample data only"),
-                    ),
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(
+                        self.connection_error
+                            .clone()
+                            .unwrap_or_else(|| "Connected to the local agent".to_string()),
+                    )),
             )
     }
 
@@ -179,12 +203,17 @@ impl GuardOsUi {
                 "Overview",
                 "Security activity and agent health at a glance.",
             ),
-            Page::Configuration => ("Configuration", "A read-only preview of app settings."),
+            Page::Configuration => ("Configuration", "Current settings from the local agent."),
             Page::Flags => (
                 "Threat flags",
-                "Sample detections raised by monitored surfaces.",
+                "Detections reported by monitored surfaces.",
             ),
-            Page::Logs => ("Event logs", "Recent sample events from the local agent."),
+            Page::Logs => ("Event logs", "Events reported by the local agent."),
+        };
+        let connection_status = if self.connection_error.is_some() {
+            "AGENT NOT CONNECTED"
+        } else {
+            "CONNECTED TO AGENT"
         };
 
         div()
@@ -215,18 +244,33 @@ impl GuardOsUi {
                     .bg(rgb(PANEL))
                     .border_1()
                     .border_color(rgb(BORDER))
-                    .child(status_dot(BLUE))
+                    .child(status_dot(if self.connection_error.is_some() {
+                        BLUE
+                    } else {
+                        GREEN
+                    }))
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .child("UI DEMO · NOT CONNECTED"),
+                            .child(connection_status),
                     ),
             )
     }
 }
 
 pub(crate) fn run() {
+    let (connection, connection_error) = match Ipcstream::connect() {
+        Ok(mut stream) => {
+            let config = request_data::<AppConfig>(&mut stream, Request::GetAppConfig);
+            let flags = request_data::<Vec<Flag>>(&mut stream, Request::GetFlags);
+            let logs = request_data::<Vec<Logs>>(&mut stream, Request::GetLogs);
+            (Some((config, flags, logs)), None)
+        }
+        Err(error) => (None, Some(format!("Agent connection failed: {error}"))),
+    };
+    let (config, flags, logs) = connection.unwrap_or((None, None, None));
+
     Application::new().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1240.0), px(820.0)), cx);
         cx.open_window(
@@ -237,10 +281,23 @@ pub(crate) fn run() {
             |_, cx| {
                 cx.new(|_| GuardOsUi {
                     page: Page::Overview,
+                    config,
+                    flags,
+                    logs,
+                    connection_error,
                 })
             },
         )
         .unwrap();
         cx.activate(true);
     });
+}
+
+fn request_data<T: for<'de> serde::Deserialize<'de>>(
+    stream: &mut Ipcstream,
+    request: Request,
+) -> Option<T> {
+    let mut buffer = String::new();
+    let response: Response<T> = stream.make_req(request, &mut buffer);
+    if response.success { response.data } else { None }
 }

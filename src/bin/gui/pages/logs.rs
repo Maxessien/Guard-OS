@@ -2,56 +2,57 @@ use gpui::{IntoElement, ParentElement, Styled, div, rgb};
 
 use crate::{
     components::{log_row, notice, table_header},
-    theme::{AMBER, BORDER, PANEL},
+    shared::debugging::{LogType, Logs},
+    theme::{AMBER, BLUE, BORDER, PANEL},
 };
 
-pub(crate) fn render() -> impl IntoElement {
+pub(crate) fn render(logs: Option<&[Logs]>) -> impl IntoElement {
+    let Some(logs) = logs else {
+        return div()
+            .flex()
+            .child(notice(
+                "Logs unavailable".to_string(),
+                "The agent did not return log data.".to_string(),
+            ))
+            .into_any_element();
+    };
+
+    let mut table = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_5()
+        .rounded_xl()
+        .bg(rgb(PANEL))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .child(table_header(&["LEVEL", "EVENT", "LOCATION"]));
+    for log in logs.iter().rev() {
+        let (level, color) = match &log.log_type {
+            LogType::Errors => ("ERROR", 0xf07878),
+            LogType::Infos => ("INFO", BLUE),
+            LogType::Warnings => ("WARN", AMBER),
+        };
+        let location = format!("{}:{}:{}", log.data.file, log.data.line, log.data.col);
+        table = table.child(log_row(
+            level.to_string(),
+            color,
+            log.data.cause.clone(),
+            location,
+        ));
+    }
+
+    if logs.is_empty() {
+        table = table.child(notice(
+            "No logs".to_string(),
+            "The agent has not reported any log entries.".to_string(),
+        ));
+    }
+
     div()
         .flex()
         .flex_col()
         .gap_5()
-        .child(notice(
-            "Sample event stream",
-            "Log entries are static preview content. This screen does not access log files.",
-        ))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_5()
-                .rounded_xl()
-                .bg(rgb(PANEL))
-                .border_1()
-                .border_color(rgb(BORDER))
-                .child(table_header(&["TIME", "LEVEL", "EVENT", "SOURCE"]))
-                .child(log_row(
-                    "09:42:18",
-                    "WARN",
-                    AMBER,
-                    "Suspicious URL passed threshold",
-                    "network",
-                ))
-                .child(log_row(
-                    "09:37:02",
-                    "INFO",
-                    0x70a7ff,
-                    "Clipboard monitor heartbeat",
-                    "clipboard",
-                ))
-                .child(log_row(
-                    "09:31:46",
-                    "INFO",
-                    0x70a7ff,
-                    "DNS request inspected",
-                    "network",
-                ))
-                .child(log_row(
-                    "09:25:10",
-                    "ERROR",
-                    0xf07878,
-                    "Audio device unavailable",
-                    "audio",
-                )),
-        )
+        .child(table)
+        .into_any_element()
 }

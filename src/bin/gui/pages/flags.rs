@@ -2,56 +2,50 @@ use gpui::{IntoElement, ParentElement, Styled, div, rgb};
 
 use crate::{
     components::{flag_row, notice, table_header},
-    theme::{AMBER, BLUE, BORDER, GREEN, PANEL},
+    shared::debugging::{Flag, FlagType},
+    theme::{BORDER, PANEL},
 };
 
-pub(crate) fn render() -> impl IntoElement {
+pub(crate) fn render(flags: Option<&[Flag]>) -> impl IntoElement {
+    let Some(flags) = flags else {
+        return div()
+            .flex()
+            .child(notice(
+                "Flags unavailable".to_string(),
+                "The agent did not return flag data.".to_string(),
+            ))
+            .into_any_element();
+    };
+
+    let mut table = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_5()
+        .rounded_xl()
+        .bg(rgb(PANEL))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .child(table_header(&["TYPE", "DETECTION", "DATE (UNIX)"]));
+    for flag in flags {
+        let (kind, detection) = match &flag.flag_type {
+            FlagType::Audio => ("Audio".to_string(), "Audio threat".to_string()),
+            FlagType::Url(url) => ("URL".to_string(), url.clone()),
+        };
+        table = table.child(flag_row(kind, detection, flag.date.to_string()));
+    }
+
+    if flags.is_empty() {
+        table = table.child(notice(
+            "No flags".to_string(),
+            "The agent has not reported any flags.".to_string(),
+        ));
+    }
+
     div()
         .flex()
         .flex_col()
         .gap_5()
-        .child(notice(
-            "Sample detections",
-            "The entries below are illustrative and are not read from the agent.",
-        ))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_5()
-                .rounded_xl()
-                .bg(rgb(PANEL))
-                .border_1()
-                .border_color(rgb(BORDER))
-                .child(table_header(&["TYPE", "DETECTION", "TIME", "SEVERITY"]))
-                .child(flag_row(
-                    "URL",
-                    "browser-redirect.example",
-                    "09:42:18",
-                    "High",
-                    AMBER,
-                ))
-                .child(flag_row(
-                    "AUDIO",
-                    "Impersonation pattern",
-                    "08:16:51",
-                    "Medium",
-                    BLUE,
-                ))
-                .child(flag_row(
-                    "URL",
-                    "login-check.example.net",
-                    "07:03:29",
-                    "High",
-                    AMBER,
-                ))
-                .child(flag_row(
-                    "AUDIO",
-                    "Urgency language detected",
-                    "Yesterday",
-                    "Low",
-                    GREEN,
-                )),
-        )
+        .child(table)
+        .into_any_element()
 }

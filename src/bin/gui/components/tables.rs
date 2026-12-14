@@ -25,11 +25,9 @@ pub(crate) fn table_header(columns: &'static [&'static str]) -> impl IntoElement
 }
 
 pub(crate) fn flag_row(
-    kind: &'static str,
-    detection: &'static str,
-    time: &'static str,
-    severity: &'static str,
-    color: u32,
+    kind: String,
+    detection: String,
+    date: String,
 ) -> impl IntoElement {
     div()
         .flex()
@@ -41,23 +39,14 @@ pub(crate) fn flag_row(
         .border_color(rgb(BORDER))
         .child(div().flex_1().text_sm().text_color(rgb(MUTED)).child(kind))
         .child(div().flex_1().text_sm().child(detection))
-        .child(div().flex_1().text_sm().text_color(rgb(MUTED)).child(time))
-        .child(
-            div()
-                .flex_1()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(color))
-                .child(severity),
-        )
+        .child(div().flex_1().text_sm().text_color(rgb(MUTED)).child(date))
 }
 
 pub(crate) fn log_row(
-    time: &'static str,
-    level: &'static str,
+    level: String,
     color: u32,
-    event: &'static str,
-    source: &'static str,
+    event: String,
+    source: String,
 ) -> impl IntoElement {
     div()
         .flex()
@@ -67,7 +56,6 @@ pub(crate) fn log_row(
         .py_4()
         .border_b_1()
         .border_color(rgb(BORDER))
-        .child(div().flex_1().text_sm().text_color(rgb(MUTED)).child(time))
         .child(
             div()
                 .flex_1()

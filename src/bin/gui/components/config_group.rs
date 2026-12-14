@@ -4,7 +4,7 @@ use crate::theme::{BORDER, MUTED, PANEL};
 
 pub(crate) fn config_group(
     title: &'static str,
-    entries: &'static [(&'static str, &'static str)],
+    entries: Vec<(String, String)>,
 ) -> impl IntoElement {
     let mut group = div()
         .flex_1()
@@ -28,8 +28,8 @@ pub(crate) fn config_group(
                 .py_2()
                 .border_b_1()
                 .border_color(rgb(BORDER))
-                .child(div().text_sm().text_color(rgb(MUTED)).child(*label))
-                .child(div().text_sm().child(*value)),
+                .child(div().text_sm().text_color(rgb(MUTED)).child(label))
+                .child(div().text_sm().child(value)),
         );
     }
 
