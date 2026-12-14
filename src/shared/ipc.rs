@@ -1,5 +1,5 @@
 use std::{
-    io::{Error, Read, Write},
+    io::{BufRead, BufReader, Error, Read, Write},
     sync::{Arc, RwLock},
 };
 
@@ -79,13 +79,14 @@ impl IpcListener {
             loop {
                 buffer.clear();
                 let mut req = Request::Empty;
-                if let Ok(byte) = stream.read_to_string(&mut buffer)
-                    && let Ok(parsed) = serde_json::from_str::<Request>(&buffer.as_str())
-                {
+                let mut rdr = BufReader::new(&stream);
+                if let Ok(byte) = rdr.read_line(&mut buffer) {
                     if byte == 0 {
                         break;
                     }
-                    req = parsed
+                    if let Ok(parsed) = serde_json::from_str::<Request>(&buffer.as_str()) {
+                        req = parsed
+                    }
                 }
 
                 let res;
@@ -132,12 +133,16 @@ impl IpcListener {
                     }
                 }
 
-                if let Ok(_) = stream.write_all(res.as_bytes()) {
+                if let Ok(_) = stream.write_all(append_new_line(res).as_bytes()) {
                     let _ = stream.flush();
                 }
             }
-        };
+        }
     }
+}
+
+fn append_new_line(str: String) -> String {
+    str + "\n"
 }
 
 impl Ipcstream {
@@ -154,11 +159,12 @@ impl Ipcstream {
         buf_str: &'a mut String,
     ) -> Response<T> {
         if let Ok(req_str) = serde_json::to_string(&req)
-            && let Ok(_) = self.stream.write_all(req_str.as_bytes())
+            && let Ok(_) = self.stream.write_all(append_new_line(req_str).as_bytes())
             && let Ok(_) = self.stream.flush()
         {
             let mut buf = String::new();
-            let _ = self.stream.read_to_string(&mut buf);
+            let mut rdr = BufReader::new(&self.stream);
+            let _ = rdr.read_line(&mut buf);
             *buf_str = buf.clone();
 
             if let Ok(res) = serde_json::from_str::<Response<T>>(buf_str) {
