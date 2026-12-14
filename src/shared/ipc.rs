@@ -78,7 +78,7 @@ impl IpcListener {
         if let Ok(mut stream) = self.listener.accept() {
             loop {
                 buffer.clear();
-                let mut req = Request::Empty;
+                let mut req = Request::default();
                 let mut rdr = BufReader::new(&stream);
                 if let Ok(byte) = rdr.read_line(&mut buffer) {
                     if byte == 0 {
@@ -93,7 +93,7 @@ impl IpcListener {
                 let default_success = String::from("{\"success\": true, \"data\": null}");
                 let default_failed = String::from("{\"success\": false, \"data\": null}");
                 match req {
-                    Request::Empty => res = default_success.clone(),
+                    Request::Empty => res = default_failed.clone(),
                     Request::UpdateAppConfig(config) => {
                         if let Ok(mut cf) = configs.write()
                             && config.validate()
