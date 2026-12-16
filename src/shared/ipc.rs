@@ -99,6 +99,7 @@ impl IpcListener {
                             && config.validate()
                         {
                             *cf = config;
+                            let _ = cf.save();
                             res = default_success.clone();
                         } else {
                             res = default_failed.clone();

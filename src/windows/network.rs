@@ -45,21 +45,9 @@ pub async fn run(
             return;
         }
     };
-    let mut ignore = match &configs.read() {
-        Ok(v) => &v,
-        Err(_) => &default_config,
-    }
-    .ignore_domains
-    .clone();
 
-    ignore.extend_from_slice(
-        &utils::NON_USER_FACING_INFRA
-            .iter()
-            .map(|v| v.to_string())
-            .collect::<Vec<String>>(),
-    );
-    let allow_list: HashSet<String> = HashSet::from_iter(ignore.iter().map(|v| v.to_string()));
-    drop(ignore);
+    let allow_list: HashSet<String> =
+        HashSet::from_iter(utils::NON_USER_FACING_INFRA.iter().map(|v| v.to_string()));
 
     let model = match load_default_model() {
         Ok(model) => model,
@@ -130,20 +118,24 @@ pub async fn run(
                         let domain = psl::domain_str(domain_name).unwrap_or(domain_name);
                         let suffix = psl::suffix_str(domain_name).unwrap_or(domain_name);
                         let prediction = predict_url_detailed(domain, &model);
-                        let (url_threat_threshold, network_notif_throttle_secs) =
+                        let (url_threat_threshold, network_notif_throttle_secs, ignore) =
                             match configs.read() {
                                 Ok(value) => (
                                     value.url_threat_threshold,
                                     value.network_notif_throttle_secs,
+                                    value.ignore_domains.clone()
                                 ),
                                 Err(_) => (
                                     default_config.url_threat_threshold,
                                     default_config.network_notif_throttle_secs,
+                                    default_config.ignore_domains.clone()
                                 ),
                             };
                         if prediction.score >= f32::from(url_threat_threshold) / 100.0
                             && !allow_list.contains(suffix)
                             && !allow_list.contains(domain)
+                            && !ignore.contains(&suffix.to_string())
+                            && !ignore.contains(&domain.to_string())
                             && notification_sent.get(domain).map_or(true, |last_sent| {
                                 last_sent.elapsed()
                                     > Duration::from_secs(network_notif_throttle_secs)
