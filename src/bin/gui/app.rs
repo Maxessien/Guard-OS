@@ -1,9 +1,11 @@
 use gpui::{
     App, AppContext, Application, Bounds, Context, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions, div, px, rgb, size,
+    StatefulInteractiveElement, Styled, Timer, Window, WindowBounds, WindowOptions, div, px, rgb,
+    size,
 };
 use std::collections::HashMap;
+use std::time::Duration;
 
 use crate::shared::{
     config::AppConfig,
@@ -77,6 +79,24 @@ impl Render for GuardOsUi {
             Page::Flags => pages::flags::render(self.flags.as_deref()).into_any_element(),
             Page::Logs => pages::logs::render(self.logs.as_deref()).into_any_element(),
         };
+        let mut page_scroll = div()
+            .id("page-scroll")
+            .flex_1()
+            .pr_8()
+            .overflow_y_scroll()
+            .child(page_content);
+        page_scroll.style().min_size.width = Some(px(0.0).into());
+
+        let mut main_content = div()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .p_8()
+            .gap_6()
+            .child(self.render_header(cx))
+            .child(page_scroll);
+        main_content.style().min_size.width = Some(px(0.0).into());
 
         div()
             .size_full()
@@ -86,23 +106,7 @@ impl Render for GuardOsUi {
             .bg(rgb(BACKGROUND))
             .text_color(rgb(TEXT))
             .child(self.render_sidebar(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .p_8()
-                    .gap_6()
-                    .child(self.render_header())
-                    .child(
-                        div()
-                            .id("page-scroll")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .child(page_content),
-                    ),
-            )
+            .child(main_content)
     }
 }
 
@@ -143,10 +147,10 @@ impl GuardOsUi {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .gap_4()
                     .child(
                         div()
-                            .flex_1()
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -179,7 +183,6 @@ impl GuardOsUi {
                     )
                     .child(
                         div()
-                            .flex_1()
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -209,10 +212,10 @@ impl GuardOsUi {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .gap_4()
                     .child(
                         div()
-                            .flex_1()
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -259,7 +262,6 @@ impl GuardOsUi {
                     )
                     .child(
                         div()
-                            .flex_1()
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -379,6 +381,7 @@ impl GuardOsUi {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .gap_4()
                     .child(self.config_summary_group(
                         "Detection",
@@ -409,6 +412,7 @@ impl GuardOsUi {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .gap_4()
                     .child(self.config_summary_group(
                         "Capture & batching",
@@ -449,7 +453,6 @@ impl GuardOsUi {
         fields: &[(ConfigField, &'static str)],
     ) -> impl IntoElement {
         let mut group = div()
-            .flex_1()
             .flex()
             .flex_col()
             .gap_2()
@@ -463,8 +466,8 @@ impl GuardOsUi {
             group = group.child(
                 div()
                     .flex()
-                    .justify_between()
-                    .gap_3()
+                    .flex_col()
+                    .gap_1()
                     .py_1()
                     .child(div().text_sm().text_color(rgb(MUTED)).child(*label))
                     .child(
@@ -486,6 +489,56 @@ impl GuardOsUi {
         let Some(config) = self.draft_config.as_ref() else {
             return div().into_any_element();
         };
+        if field == ConfigField::AudioThreatBehaviors {
+            let mut row = div().flex().flex_col().gap_1();
+            for (index, behavior) in crate::shared::utils::ALL_BEHAVIOR.iter().enumerate() {
+                let behavior = *behavior;
+                let enabled = config
+                    .audio_threat_behaviors
+                    .iter()
+                    .any(|selected| selected == behavior);
+                row = row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .py_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .child(audio_behavior_label(behavior)),
+                        )
+                        .child(
+                            div()
+                                .id(("config-audio-behavior", index))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_3()
+                                .py_2()
+                                .rounded_lg()
+                                .bg(rgb(BACKGROUND))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |ui, _, _, cx| {
+                                    ui.toggle_audio_behavior(behavior);
+                                    cx.notify();
+                                }))
+                                .child(if enabled { "☑" } else { "☐" })
+                                .child(if enabled { "Enabled" } else { "Disabled" }),
+                        ),
+                );
+            }
+            if let Some(error) = self.config_errors.get(&field) {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0xf07878))
+                        .child(error.clone()),
+                );
+            }
+            return row.into_any_element();
+        }
         if is_boolean_field(field) {
             let checked = config_field_value(config, field) == "true";
             let error = self.config_errors.get(&field).cloned();
@@ -538,7 +591,7 @@ impl GuardOsUi {
         let error = self.config_errors.get(&field).cloned();
         let input = div()
             .id(config_field_id(field))
-            .w(px(280.0))
+            .flex_1()
             .px_3()
             .py_2()
             .rounded_lg()
@@ -757,6 +810,33 @@ impl GuardOsUi {
         self.config_status = None;
     }
 
+    fn toggle_audio_behavior(&mut self, behavior: &'static str) {
+        if !self.commit_config_edit() {
+            return;
+        }
+        let Some(config) = self.draft_config.as_mut() else {
+            return;
+        };
+        if config
+            .audio_threat_behaviors
+            .iter()
+            .any(|selected| selected == behavior)
+        {
+            config
+                .audio_threat_behaviors
+                .retain(|selected| selected != behavior);
+        } else {
+            config.audio_threat_behaviors.push(behavior.to_string());
+        }
+        if let Some(error) = validate_config_field(config, ConfigField::AudioThreatBehaviors) {
+            self.config_errors
+                .insert(ConfigField::AudioThreatBehaviors, error);
+        } else {
+            self.config_errors.remove(&ConfigField::AudioThreatBehaviors);
+        }
+        self.config_status = None;
+    }
+
     fn save_config(&mut self, cx: &mut Context<Self>) {
         if !self.commit_config_edit() {
             cx.notify();
@@ -800,6 +880,54 @@ impl GuardOsUi {
         } else {
             self.config_status =
                 Some("The agent rejected the configuration update.".to_string());
+        }
+        cx.notify();
+    }
+
+    fn refresh_data(&mut self, cx: &mut Context<Self>) {
+        if self.ipc.is_none() {
+            match Ipcstream::connect() {
+                Ok(stream) => self.ipc = Some(stream),
+                Err(error) => {
+                    self.connection_error = Some(format!("Agent connection failed: {error}"));
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+
+        let (config, flags, logs) = {
+            let Some(stream) = self.ipc.as_mut() else {
+                self.connection_error = Some("Agent connection is unavailable.".to_string());
+                cx.notify();
+                return;
+            };
+            (
+                request_data::<AppConfig>(stream, Request::GetAppConfig),
+                request_data::<Vec<Flag>>(stream, Request::GetFlags),
+                request_data::<Vec<Logs>>(stream, Request::GetLogs),
+            )
+        };
+
+        let refreshed = config.is_some() && flags.is_some() && logs.is_some();
+        if let Some(config) = config
+            && !self.editing_config
+        {
+            self.config = Some(config);
+        }
+        if let Some(flags) = flags {
+            self.flags = Some(flags);
+        }
+        if let Some(logs) = logs {
+            self.logs = Some(logs);
+        }
+
+        if refreshed {
+            self.connection_error = None;
+        } else {
+            self.connection_error =
+                Some("Some data could not be refreshed from the agent.".to_string());
+            self.ipc = None;
         }
         cx.notify();
     }
@@ -933,7 +1061,7 @@ impl GuardOsUi {
             )
     }
 
-    fn render_header(&self) -> impl IntoElement {
+    fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, subtitle) = match self.page {
             Page::Overview => (
                 "Overview",
@@ -973,23 +1101,41 @@ impl GuardOsUi {
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(rgb(PANEL))
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .child(status_dot(if self.connection_error.is_some() {
-                        BLUE
-                    } else {
-                        GREEN
-                    }))
+                    .gap_3()
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(connection_status),
+                            .id("refresh-data")
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .bg(rgb(0x244b45))
+                            .text_color(rgb(GREEN))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|ui, _, _, cx| ui.refresh_data(cx)))
+                            .child("Refresh"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .rounded_lg()
+                            .bg(rgb(PANEL))
+                            .border_1()
+                            .border_color(rgb(BORDER))
+                            .child(status_dot(if self.connection_error.is_some() {
+                                BLUE
+                            } else {
+                                GREEN
+                            }))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(connection_status),
+                            ),
                     ),
             )
     }
@@ -1021,21 +1167,38 @@ pub(crate) fn run() {
                 ..Default::default()
             },
             |_, cx| {
-                cx.new(|cx| GuardOsUi {
-                    page: Page::Overview,
-                    config,
-                    draft_config: None,
-                    flags,
-                    logs,
-                    ipc,
-                    connection_error,
-                    focus_handle: cx.focus_handle(),
-                    edit_field: None,
-                    edit_buffer: String::new(),
-                    edit_cursor: 0,
-                    config_status: None,
-                    config_errors: HashMap::new(),
-                    editing_config: false,
+                cx.new(|cx| {
+                    let ui = GuardOsUi {
+                        page: Page::Overview,
+                        config,
+                        draft_config: None,
+                        flags,
+                        logs,
+                        ipc,
+                        connection_error,
+                        focus_handle: cx.focus_handle(),
+                        edit_field: None,
+                        edit_buffer: String::new(),
+                        edit_cursor: 0,
+                        config_status: None,
+                        config_errors: HashMap::new(),
+                        editing_config: false,
+                    };
+                    cx.spawn(async move |this, cx| {
+                        loop {
+                            Timer::after(Duration::from_secs(120)).await;
+                            if this
+                                .update(cx, |ui: &mut GuardOsUi, cx: &mut Context<GuardOsUi>| {
+                                    ui.refresh_data(cx)
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                    ui
                 })
             },
         )
@@ -1066,6 +1229,18 @@ fn config_field_value(config: &AppConfig, field: ConfigField) -> String {
             config.enabled_alerts.clipboard_monitoring.to_string()
         }
         ConfigField::DebuggerSaveCooldown => config.debugger_save_cooldown.to_string(),
+    }
+}
+
+fn audio_behavior_label(behavior: &str) -> String {
+    let label = behavior
+        .strip_prefix("preset:")
+        .unwrap_or(behavior)
+        .replace('_', " ");
+    let mut characters = label.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
+        None => label,
     }
 }
 
